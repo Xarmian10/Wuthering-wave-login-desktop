@@ -1,0 +1,11 @@
+node_modules/
+.cache/
+archive/experiments/movie/
+archive/experiments/*.png
+archive/experiments/*.html
+archive/experiments/inspect.mjs
+archive/experiments/*.json
+archive/experiments/*/
+!archive/experiments/before/
+!archive/experiments/src/
+!archive/experiments/v1/

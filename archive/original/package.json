@@ -1,0 +1,11 @@
+{
+  "name": "starfall-lake",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "three": "0.180.0",
+    "simplex-noise": "4.0.3"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
