@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>拉海洛 · 星环之海</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111f39;color:#eeffff;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+canvas,#fallback{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+body:not(.awake) canvas{cursor:none}
+button,select,input{font:inherit;color:inherit;background:#aeeaff0a;border:1px solid #a6cde62b;border-radius:8px;cursor:pointer;padding:7px 10px;color-scheme:dark}
+button:hover,select:hover,input:hover{background:#aeeaff1a}
+button:focus-visible{outline:2px solid #96e5ff}
+#settings{position:fixed;right:24px;bottom:24px;opacity:0;transition:opacity .45s;border-radius:50%;width:42px;height:42px;background:#0b1c33a3;display:grid;place-items:center}
+.awake #settings,#settings:focus-visible{opacity:1}
+dialog{position:fixed;inset:auto 24px 24px auto;margin:0;padding:0;max-height:calc(100dvh - 48px);width:min(360px,100% - 48px);background:#091729e8;color:inherit;border:1px solid #c5f8ff30;backdrop-filter:blur(20px);border-radius:18px;box-shadow:0 12px 50px #06112460}
+dialog::backdrop{background:transparent}
+section{padding:22px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:20px;letter-spacing:3px;font-weight:500;margin:0}
+small{font-size:10px;letter-spacing:3px;color:#93ccde}
+#close{background:none;border:none;font-size:23px;padding:2px 6px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:20px 0 12px}
+[data-mode=auto]{grid-column:span 4}
+[aria-pressed=true],[aria-pressed=true]:hover{border-color:#9bdfef8a;background:#83d9f432;color:#c1f6ff}
+#times{margin:16px 0}
+.row{margin-top:7px;color:#bad2e2}
+input{width:128px;padding:3px 8px;color:#effaff}
+footer{padding-top:16px;border-top:1px solid #bcdeff24}
+option{background:#13293c}
+#error{color:#ffdcaa}
+</style>
+</head>
+<body>
+<canvas aria-label="拉海洛的星环、雪山与湖面。点击画面设置时段，F 全屏，空格暂停。"></canvas>
+<img id="fallback" alt="拉海洛">
+<button id="settings" title="环境设置 (S)" aria-label="环境设置">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 16h20M6 20h12M12 2v3M4 6l2 2M20 6l-2 2M6 16a6 6 0 0 1 12 0"/></svg>
+</button>
+<dialog aria-labelledby="name">
+<section>
+<header><div><small>LAHAI-ROI　 /　 3.0 – 3.4</small><h1 id="name">拉海洛</h1></div><button id="close" aria-label="关闭">×</button></header>
+<nav aria-label="时段">
+<button data-mode="dawn">清晨</button><button data-mode="day">白天</button><button data-mode="dusk">黄昏</button><button data-mode="night">夜晚</button>
+<button data-mode="auto">跟随本地时间</button>
+</nav>
+<div id="times">
+<label class="row">清晨开始<input type="time" required></label>
+<label class="row">白天开始<input type="time" required></label>
+<label class="row">黄昏开始<input type="time" required></label>
+<label class="row">夜晚开始<input type="time" required></label>
+<p id="error" hidden>请按从早到晚的顺序设置，已恢复上次时间。</p>
+</div>
+<footer><select id="fps" aria-label="帧率"><option value="24">24 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select><button id="pause">暂停动画</button></footer>
+</section>
+</dialog>
+<script>window.posters=/* POSTERS */;
+/* APP */
+</script>
+</body></html>
