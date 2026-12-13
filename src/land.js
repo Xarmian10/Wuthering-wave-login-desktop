@@ -51,12 +51,12 @@ const terrainWave=`
   vec3 terrainWave(vec3 base,vec3 world){
     vec3 p=world-vec3(0.,.71,-5.);
     float r=length(p*vec3(.86,.64,1.));
-    // Log spacing gives the foreground time to pass, then accelerates
-    // towards the distant ridge. The pulse is fully off before wrap.
-    float travel=log(1.+r/16.);
-    float front=mod(uTime,10.)*.40-.25;
-    float delta=travel-front;
-    float wave=smoothstep(-.54,-.055,delta)*(1.-smoothstep(-.055,.255,delta));
+    // Time the front and tail at each surface point. Wrapping local age
+    // keeps both fades continuous even where the pulse crosses a cycle.
+    const float fadeIn=1.4, fadeOut=2.1, speed=.46;
+    float peakTime=(log(1.+r/16.)+.49)/speed;
+    float age=mod(uTime-peakTime+fadeIn,10.);
+    float wave=smoothstep(0.,fadeIn,age)*(1.-smoothstep(fadeIn,fadeIn+fadeOut,age));
     vec2 uv=mat2(.997,-.077,.077,.997)*vec2(p.x,-p.z)/3.2;
     vec2 footprint=max(fwidth(uv),vec2(.0001));
     if(wave<=0.)return base;
