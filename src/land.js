@@ -39,16 +39,50 @@ function hill(s,d,k,axis){
   return -1.3+profile*top+elev*d;
 }
 
+// A single outgoing pulse on the actual bank and mountain triangles. Both
+// camera passes sample the same world coordinates, including mesh scale.
+const terrainWave=`
+  float gridLines(vec2 uv,vec2 footprint){
+    vec2 dist=abs(fract(uv+.5)-.5)/footprint;
+    vec2 aa=1.-smoothstep(vec2(.0),vec2(.88*max(1.,uHeight/1080.)),dist);
+    aa*=1.-smoothstep(vec2(.20),vec2(.61),footprint);
+    return max(aa.x,aa.y);
+  }
+  vec3 terrainWave(vec3 base,vec3 world){
+    vec3 p=world-vec3(0.,.71,-5.);
+    float r=length(p*vec3(.86,.64,1.));
+    // Log spacing gives the foreground time to pass, then accelerates
+    // towards the distant ridge. The pulse is fully off before wrap.
+    float travel=log(1.+r/16.);
+    float front=mod(uTime,10.)*.40-.25;
+    float delta=travel-front;
+    float wave=smoothstep(-.54,-.055,delta)*(1.-smoothstep(-.055,.255,delta));
+    vec2 uv=mat2(.997,-.077,.077,.997)*vec2(p.x,-p.z)/3.2;
+    vec2 footprint=max(fwidth(uv),vec2(.0001));
+    if(wave<=0.)return base;
+    float line=gridLines(uv,footprint);
+    line=mix(gridLines(uv*2.,footprint*2.),line,smoothstep(45.,95.,r));
+    line=mix(gridLines(uv*4.,footprint*4.),line,smoothstep(9.,26.,r));
+    line=mix(gridLines(uv*8.,footprint*8.),line,smoothstep(5.,11.,r));
+    float brightness=mix(.88,1.,smoothstep(3.,38.,r))*(1.-.30*lightMix.z);
+    vec3 light=mix(rimLight,vec3(.70,1.,.98),.35);
+    float intensity=wave*brightness;
+    vec3 tint=mix(base,light*vec3(.58,.78,.85),intensity*.19);
+    return tint+intensity*line*light*(.43-.23*sat(base.g));
+  }`;
+
 const vert=`
-  varying vec3 vPos,vN;
+  varying vec3 vPos,vN,vWorld;
   varying float vShadow;
   attribute float shade;
   void main(){
     vN=normal; vPos=position;vShadow=shade;
+    vWorld=(modelMatrix*vec4(position,1.)).xyz;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`;
 const frag=`
-  varying vec3 vPos,vN;
+  ${terrainWave}
+  varying vec3 vPos,vN,vWorld;
   varying float vShadow;
   uniform float layer;
   void main(){
@@ -118,14 +152,7 @@ const frag=`
       float streak=smoothstep(.49,.72,gully)*smoothstep(.14,.26,slope);
       col=mix(col,snowLight,(.48*streak+.032)*right);
     }
-    // A broad travelling light traces the mesh on the upper snowfields.
-    vec2 gridPos=vec2(vPos.x+.25*vPos.z+.47*vPos.y,.6*vPos.z-.8*vPos.y);
-    gridPos+=.43*sin(gridPos.yx*.37+uTime*.24);
-    gridPos*=mix(.67,.31,right);
-    vec2 fw=max(fwidth(gridPos),vec2(.0001));
-    vec2 edges=(1.-smoothstep(vec2(.0),fw*.83*max(1.,uHeight/960.),abs(fract(gridPos)-.5)))*(1.-smoothstep(vec2(.18),vec2(.5),fw));
-    float sweep=gauss((slope-.21-.065*sin(s*4.6+uTime*.32))/.155);
-    col+=rimLight*(.03+.38*max(edges.x,edges.y))*sweep*exposed*(1.-lightMix.z*.54);
+    col=terrainWave(col,vWorld);
     gl_FragColor=vec4(col,1.);
   }`;
 // A single long ridge bounds the eastern side of the basin. Height is
@@ -235,9 +262,10 @@ export function mountains(scene){
       varying float stone;
       attribute float ridge;
       void main(){
-        stone=ridge;world=position;norm=normal;
+        stone=ridge;world=(modelMatrix*vec4(position,1.)).xyz;norm=normal;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,`
+      ${terrainWave}
       varying vec3 world,norm;
       varying float stone;
       void main(){
@@ -261,37 +289,9 @@ export function mountains(scene){
         col+=rimLight*.072*pow(1.-light,4.)*frost;
         col*=.80+.20*smoothstep(.0,.046,world.y);
         col=mix(col,basalt,.21*lightMix.w+.105*lightMix.x);
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=vec4(terrainWave(col,world),1.);
       }`);
     const shelf=new T.Mesh(bank,m);
     scene.add(shelf);
   }
-  const geo=new T.PlaneGeometry(Math.PI,22,164,45);
-  const mat=shader(`
-    varying vec3 vPos;varying vec2 vGrid;
-    uniform float uTime;
-    void main(){
-      float dist=position.y+32.;
-      float x=sin(position.x)*dist;
-      float w=abs(sin(position.x));
-      float y=1.07+6.64*w*w+.45*sin(.119*x+.074*dist+uTime*.22)
-             +.31*sin(x*.3-dist*.29+uTime*.32)+.189*(dist-26.);
-      vPos=vec3(sin(position.x)*(dist-7.5),y,-cos(position.x)*(dist-7.5));
-      vGrid=vec2(x+.32*dist+.68*sin(x*.31+uTime*.22),dist+.65*sin(x*.45+.22*dist+uTime*.32))*.82;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(vPos,1.);
-    }`,`
-    varying vec3 vPos;varying vec2 vGrid;
-    void main(){
-      vec2 fw=max(fwidth(vGrid),vec2(.0001));
-      vec2 lines=abs(fract(vGrid-.5)-.5)/fw;
-      vec2 line=(1.-smoothstep(vec2(.0),vec2(.83*max(1.,uHeight/900.)),lines))*(1.-smoothstep(vec2(.19),vec2(.85),fw));
-      float a=max(line.x,line.y);
-      float x=abs(vPos.x/length(vPos.xz));
-      float envelope=gauss((length(vPos.xz)-23.)/6.5)*(.96-.96*smoothstep(.55,.95,x));
-      float shimmer=.58+.42*gauss(sin(.128*vPos.x+.09*vPos.z+uTime*.24)*3.1);
-      gl_FragColor=vec4(rimLight,envelope*shimmer*(.4*a+.064)*(.98-.55*lightMix.z));
-    }`,{transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending});
-  const field=new T.Mesh(geo,mat);
-  field.scale.setScalar(1.54);
-  scene.add(field);
 }

@@ -5,20 +5,23 @@ import http from 'node:http';
 import path from 'node:path';
 const read=f=>fs.readFileSync(f,'utf8');
 const width=Number(process.argv[2]||2560);
-const movie=process.argv.includes('--movie');
-if(movie)fs.mkdirSync('.cache/frames',{recursive:true});
+const samples=process.argv.includes('--samples');
+const wave=samples||process.argv.includes('--wave');
+const movie=wave||process.argv.includes('--movie');
+const folder=samples?'.cache/wave-samples':wave?'.cache/wave':'.cache/frames';
+if(movie)fs.mkdirSync(folder,{recursive:true});
 const harness=`
   (async()=>{
     paused=true;resize(${width},${Math.round(width*9/16)},1);
-    shared.uTime.value=.7;
-    const movie=${movie};
-    for(let i=0;i<(movie?480:4);i++){
+    shared.uTime.value=4.75;
+    const movie=${movie},wave=${wave},samples=${samples};
+    for(let i=0;i<(samples?10:wave?300:movie?480:4);i++){
       const n=movie?String(i):names[i];
       // Sample one full minute at 3.75x while the water moves at real time.
-      from=movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
+      from=wave?[0,0,1,0]:movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
         names.map((_,k)=>Number(k===i));
       transition=0;
-      if(movie)shared.uTime.value=.7+i/30;
+      if(movie)shared.uTime.value=samples?i+.5:i/30;
       draw();
       const jpg=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.955));
       await fetch('/'+n,{method:'POST',body:jpg});
@@ -38,7 +41,7 @@ const server=http.createServer((req,res)=>{
  let parts=[];req.on('data',data=>parts.push(data));req.on('end',()=>{
    const all=Buffer.concat(parts);
    if(movie&&/^\/\d+$/.test(req.url)){
-     fs.writeFileSync('.cache/frames'+req.url+'.jpg',all);res.end('ok');return;
+     fs.writeFileSync(folder+req.url+'.jpg',all);res.end('ok');return;
    }
    if(/^\/(night|day|dawn|dusk)$/.test(req.url)){
      fs.writeFileSync('previews'+req.url+'.jpg',all);res.end('ok');return;

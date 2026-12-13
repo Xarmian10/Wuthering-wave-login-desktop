@@ -2,6 +2,10 @@
 
 3.0–3.4 初始视角的 Three.js 动态背景。雪山、两侧雪岸、倒悬网格、星环与浮石均由程序生成。湖面通过镜像相机实时反射场景。四个时段共用同一机位和地形，在切换时连续插值环境光与材质颜色，动画不中断。画面没有角色、游戏控件或音乐。
 
+## 地形网格波
+
+[黄昏单轮预览](./outputs/Terrain-wave.mp4) 以实际速度播放 10 秒。下方网格直接绘制在两侧近岸、雪坡和远山的三角面上，波光按同一组世界坐标向远方推进。前景经过后恢复原有雪地，远处网格随山脊遮挡消失。水面反射与主镜头共享相同的波光位置。顶部倒悬网格独立运动。四个时段共用同一轮波光，切换时段不重置进度。10 秒为根据实机截图估定的周期。
+
 ## Windows 动态壁纸
 
 完整解压 [Windows x64 便携包](./outputs/WuwaLogin-win-x64.zip)，双击 `WuwaLogin.exe`。在预览里点击“应用到主屏幕”，双击系统托盘的星环图标可再次打开设置。修改即时生效，关闭预览会继续播放。右键托盘可停止壁纸或退出。程序只在运行期间把独立窗口放到主屏幕图标后方，不修改系统壁纸文件和开机启动项。
@@ -54,6 +58,8 @@ npm.cmd test
 渲染工具在本机回环地址上临时启动服务。测试检查时段边界、四个时段的不同像素、设置保存、非法时间、暂停与恢复等行为。修改着色器后请先重绘再打包。预览视频可用以下命令重建，需要 FFmpeg。
 
 ```powershell
+node tools/render.mjs 1920 --wave
+ffmpeg -framerate 30 -i .cache/wave/%d.jpg -frames:v 300 -an -c:v libx264 -preset fast -crf 15 -pix_fmt yuv420p -movflags +faststart outputs/Terrain-wave.mp4
 node tools/render.mjs 1920 --movie
 ffmpeg -framerate 30 -i .cache/frames/%d.jpg -frames:v 480 -an -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p -movflags +faststart outputs/Lahai-Roi.mp4
 ```
