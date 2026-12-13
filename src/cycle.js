@@ -1,3 +1,4 @@
+import {waveSettings} from './wave.js';
 export const names=['dawn','day','dusk','night'];
 export const labels=['清晨','白天','黄昏','夜晚'];
 export const defaults=['06:35','08:00','17:30','18:05'];
@@ -41,6 +42,8 @@ export const channels=['topSky','midSky','glow','cloud','basalt','shadeIce','sno
 export const palettes=ramps.map(row=>row.split(' ').map(hex=>hex.match(/../g).map(s=>parseInt(s,16)/255)));
 export function settings(input){
   return {mode:[...names,'auto','loop'].includes(input?.mode)?input.mode:'auto',
+    wave:waveSettings(input?.wave),
+    waveEpoch:Number.isSafeInteger(input?.waveEpoch)?input.waveEpoch:Date.now(),
     minutes:[1,5,15,30,60,120].includes(input?.minutes)?input.minutes:15,
     epoch:Number.isSafeInteger(input?.epoch)?input.epoch:Date.now(),
     times:valid(input?.times)?input.times:defaults.slice(),fps:[24,30,60].includes(input?.fps)?input.fps:30};

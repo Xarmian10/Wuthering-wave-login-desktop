@@ -5,12 +5,14 @@ import {mountains} from './land.js';
 import {stones} from './stone.js';
 import {lake} from './lake.js';
 import {canopy} from './canopy.js';
+import {controls,waveSettings,waveFrame,phaseAt} from './wave.js';
 import {names,labels,defaults,sample,settings,valid} from './cycle.js';
 
 const $=s=>document.querySelector(s);
 const key='lahai-ro.v1';
 let prefs=settings();
 try { prefs=settings(JSON.parse(localStorage.getItem(key))); }catch{}
+try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}
 const params=new URLSearchParams(location.search);
 const bridge=window.chrome?.webview;
 const desktop=params.has('desktop');
@@ -73,10 +75,92 @@ function status(){
   const detail=prefs.mode==='auto'?'按时间渐变':prefs.mode==='loop'?'四时段循环':'固定时段';
   $('#status').textContent=label+'　·　'+detail+(ready?'':'　·　静态预览');
 }
+const seek=$('#phase');
+let layout=()=>{};
+function fill(input,value){
+  input.value=value;
+  const fraction=(input.valueAsNumber-Number(input.min))/(input.max-input.min);
+  input.style.setProperty('--fill',fraction*100+'%');
+}
+function showPhase(phase){
+  if(!panel.open||$('#wavePane').hidden)return;
+  if(!seek.matches(':active'))fill(seek,phase);
+  $('#clock').value=phase.toFixed(2)+' / '+prefs.wave.period.toFixed(1)+' 秒';
+}
+function setPhase(value){
+  prefs.waveEpoch=(frozen||Date.now())-Math.round(value*1000);
+  save(false);
+}
+function tune(next){
+  // Hold the crest over the same terrain point when changing speed or width.
+  const now=frozen||Date.now(),before=waveFrame(prefs.wave),after=waveFrame(next);
+  const oldPhase=phaseAt(prefs,now);
+  const route=(oldPhase-before.peak)/before.travel;
+  const newPhase=after.peak+route*after.travel;
+  prefs.wave=next;
+  prefs.waveEpoch=now-Math.round(newPhase*1000);
+  save(false);
+}
+const sliders=controls.map(([key,label,min,max,step,,unit])=>{
+  const row=document.createElement('label');
+  row.className='adjust';
+  row.textContent=label;
+  const input=document.createElement('input'),out=document.createElement('output');
+  Object.assign(input,{type:'range',id:'wave-'+key,min,max,step});
+  out.setAttribute('for',input.id);
+  row.append(input,out);
+  $('#adjustments').append(row);
+  input.oninput=()=>tune({...prefs.wave,[key]:input.valueAsNumber});
+  return ()=>{
+    const value=prefs.wave[key];
+    fill(input,value);
+    out.value=(unit==='秒'?value.toFixed(1):unit==='×'?value.toFixed(2):value)+unit;
+    input.setAttribute('aria-valuetext',out.value);
+  };
+});
+seek.oninput=()=>setPhase(seek.valueAsNumber);
+$('#restoreWave').onclick=()=>tune(waveSettings());
+$('#restart').onclick=()=>{
+  if(paused)$('#pause').click();
+  setPhase(0);
+};
+function fitPreview(){
+  const tuning=panel.open&&!$('#wavePane').hidden;
+  document.body.classList.toggle('tuning',tuning);
+  if(!tuning){
+    canvas.removeAttribute('style');
+    layout();
+    return;
+  }
+  const compact=innerWidth<=740;
+  const w=Math.max(1,(compact?innerWidth:panel.getBoundingClientRect().left)-24);
+  const h=compact?Math.min(innerHeight*.36,innerWidth*.56):innerHeight-24;
+  const ratio=screen.width/screen.height;
+  const width=Math.min(w,h*ratio),height=width/ratio;
+  Object.assign(canvas.style,{width:width+'px',height:height+'px',
+    left:(12+(w-width)/2)+'px',top:(12+(h-height)/2)+'px'});
+  layout(width,height);
+}
+function page(wave){
+  $('#wavePane').hidden=!wave;$('#lightPane').hidden=wave;
+  $('#waveTab').setAttribute('aria-selected',wave);
+  $('#lightTab').setAttribute('aria-selected',!wave);
+  $('#hint').hidden=ready;
+  panel.scrollTop=0;
+  fitPreview();
+  showPhase(phaseAt(prefs,frozen||Date.now()));
+}
+$('#lightTab').onclick=()=>page(false);
+$('#waveTab').onclick=()=>page(true);
+panel.addEventListener('close',fitPreview);
+function openPanel(){panel.showModal();page(!$('#wavePane').hidden);}
 function update(blend=false){
   if(blend){from=weights.slice();transition=paused?1:0;}
   dirty=true;
   status();
+  for(const sync of sliders)sync();
+  seek.max=prefs.wave.period;
+  showPhase(phaseAt(prefs,frozen||Date.now()));
   for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.mode===prefs.mode));
   $('#times').hidden=prefs.mode!=='auto';
   $('#duration').hidden=prefs.mode!=='loop';
@@ -103,7 +187,7 @@ if(bridge){
   bridge.addEventListener('message',({data})=>{
     if(data==='active')$('#apply').textContent='已应用 · 收起至托盘';
     else if(data==='inactive')$('#apply').textContent='应用到主屏幕';
-    else if(data==='settings'&&!panel.open)panel.showModal();
+    else if(data==='settings'&&!panel.open)openPanel();
     else if(data.prefs){
       prefs=settings(data.prefs);frozen=data.frozen;paused=!!frozen;update(data.blend);
     }
@@ -129,10 +213,10 @@ for(const b of modes)b.onclick=()=>choose(b.dataset.mode);
 $('#fps').onchange=e=>{prefs.fps=Number(e.target.value);save(false)};
 $('#pause').onclick=()=>{
   const now=Date.now();
-  if(paused)prefs.epoch+=now-frozen;
+  if(paused){prefs.epoch+=now-frozen;prefs.waveEpoch+=now-frozen;}
   frozen=paused?0:now;paused=!paused;save(!paused);
 };
-const toggle=()=>desktop?null:panel.open?panel.close():panel.showModal();
+const toggle=()=>desktop?null:panel.open?panel.close():openPanel();
 $('#settings').onclick=toggle;
 $('#close').onclick=toggle;
 panel.onclick=e=>{if(e.target===panel)toggle()};
@@ -176,9 +260,16 @@ function start(){
     camera.fov=79+10*T.MathUtils.clamp((1.5-camera.aspect)/1.07,0,1);
     camera.updateProjectionMatrix();dirty=true;
   }
+  layout=resize;
   resize();
-  window.addEventListener('resize',()=>resize());
-  function draw(){
+  window.addEventListener('resize',fitPreview);
+  function draw(phase=phaseAt(prefs,frozen||Date.now())){
+    const w=prefs.wave;
+    const {travel,half,peak,core}=waveFrame(w);
+    shared.waveClock.value.set(phase,w.period,travel,peak);
+    shared.waveBand.value.set(half,core,w.rise,w.fall);
+    shared.shoulder.value=w.halo/100;
+    showPhase(phase);
     blendLight();
     setLight(weights);
     water.draw(renderer,camera);
@@ -207,5 +298,5 @@ function start(){
 try{start()}catch(e){console.error(e);fallback()}
 
 status();
-if(params.has('settings'))panel.showModal();
+if(params.has('settings'))openPanel();
 bridge?.postMessage(ready?'ready':'fallback');

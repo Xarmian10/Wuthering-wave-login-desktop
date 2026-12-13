@@ -59,6 +59,40 @@ dialog{scrollbar-width:thin;scrollbar-color:#84b1c75e transparent}
   button,select{padding:4px 8px}
   footer{padding-top:7px}
 }
+#pages{display:flex;gap:22px;border-bottom:1px solid #bcdeff24;margin:14px 0}
+#pages button{background:none;border:none;color:#94afc7;border-radius:0;padding:5px 0 9px}
+#pages [aria-selected=true]{color:#a7efff;box-shadow:inset 0 -2px #87dbfa}
+#pages button:hover{color:white}
+#wavePane{font-size:13px;font-variant-numeric:tabular-nums}
+#wavePane .adjust{display:grid;grid-template-columns:58px 1fr 54px;gap:9px;align-items:center;color:#d4e5f4;min-height:36px}
+#wavePane output{color:#acf0ff;text-align:right}
+input[type=range]{appearance:none;display:block;width:100%;height:24px;padding:0;border:0;margin:0;background:transparent;accent-color:#97ebfe}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;background:linear-gradient(to right,#85d4ef var(--fill),#294860 var(--fill))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4px;border-radius:50%;background:#c9f8ff;box-shadow:0 0 7px #70dcff66}
+input[type=range]:hover::-webkit-slider-thumb{background:#fff;box-shadow:0 0 0 4px #a5eaff29}
+#scrub{margin:0 0 7px;background:#67c7ed0b;padding:9px 12px;border-radius:10px}
+#scrub .row{margin:0}
+#scrub button,#restoreWave{border:0;background:transparent;padding:3px 0;font-size:12px;color:#a6e2fc}
+#wavePane .adjust:nth-child(4),#wavePane .adjust:nth-child(6){border-top:1px solid #bcdeff1c;margin-top:5px;padding-top:5px}
+#helpWave{font-size:12px;margin:6px 0 12px;gap:6px;color:#95b5ce}
+#hint{font-size:12px;margin:9px 0;color:#ffdcaa}
+body.tuning{background:radial-gradient(ellipse at 38% 50%,#162f46,#081321 80%)}
+.tuning canvas{border-radius:8px;box-shadow:0 10px 40px #031022b8}
+.tuning dialog{width:350px;inset:50% 16px auto auto;transform:translateY(-50%);max-height:calc(100dvh - 32px)}
+.tuning section{padding:18px}
+@media (max-height:630px){
+  #pages{margin:7px 0 10px}
+  .tuning section{padding:10px 16px}
+  .tuning header small{display:none}
+  .tuning h1{font-size:17px}
+  .tuning #close{line-height:1}
+  #wavePane .adjust{min-height:28px}
+  #scrub{padding:4px 10px}
+  #helpWave{margin:4px 0 7px}
+}
+@media (max-width:740px){
+  .tuning dialog{inset:auto 10px 10px 10px;transform:none;width:auto;max-height:calc(100dvh - min(36dvh,56vw) - 30px)}
+}
 </style>
 </head>
 <body>
@@ -70,6 +104,11 @@ dialog{scrollbar-width:thin;scrollbar-color:#84b1c75e transparent}
 <dialog aria-labelledby="name">
 <section>
 <header><div><small>LAHAI-ROI　 /　 3.0 – 3.4</small><h1 id="name">拉海洛</h1></div><button id="close" aria-label="关闭">×</button></header>
+<div id="pages" role="tablist" aria-label="环境设置">
+<button id="lightTab" role="tab" aria-selected="true" aria-controls="lightPane">光照时段</button>
+<button id="waveTab" role="tab" aria-selected="false" aria-controls="wavePane">网格波浪</button>
+</div>
+<div id="lightPane" role="tabpanel" aria-labelledby="lightTab">
 <nav aria-label="时段">
 <button data-mode="dawn">清晨</button><button data-mode="day">白天</button><button data-mode="dusk">黄昏</button><button data-mode="night">夜晚</button>
 <button data-mode="auto">深圳时间</button>
@@ -86,6 +125,16 @@ dialog{scrollbar-width:thin;scrollbar-color:#84b1c75e transparent}
 <label class="row">黄昏<input type="time" required></label>
 <label class="row">夜晚<input type="time" required></label>
 <p id="error" hidden>请按从早到晚的顺序设置，已恢复上次时间。</p>
+</div>
+</div>
+<div id="wavePane" role="tabpanel" aria-labelledby="waveTab" hidden>
+<div id="scrub">
+<div class="row"><label for="phase">波浪进度</label><output id="clock" for="phase"></output><button id="restart">从头播放</button></div>
+<input type="range" min="0" max="10" step=".01" id="phase" aria-label="波浪进度">
+</div>
+<div id="adjustments"></div>
+<div class="row" id="helpWave"><span>拖动即预览 · 自动保存</span><button id="restoreWave">恢复默认</button></div>
+<p id="hint" hidden>当前为静态模式。启用 WebGL 2 后可预览波浪。</p>
 </div>
 <footer><select id="fps" aria-label="帧率"><option value="24">24 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select><button id="pause">暂停动画</button></footer>
 <button id="apply" hidden>应用到主屏幕</button>

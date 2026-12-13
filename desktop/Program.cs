@@ -209,8 +209,18 @@ internal sealed class Wallpaper : ApplicationContext {
             var result=await bg.ExecuteScriptAsync("document.querySelector('[aria-pressed=true]').dataset.mode");
             if(result!="\""+name+"\"")throw new Exception("Settings relay failed "+name+" "+result);
         }
+        await ui.ExecuteScriptAsync("document.querySelector('#waveTab').click();document.querySelector('#restoreWave').click();");
+        await ui.ExecuteScriptAsync("const seek=document.querySelector('#phase');seek.value=4.5;seek.dispatchEvent(new Event('input'))");
+        await Task.Delay(350);
+        using(var file=File.Create("wave-settings.png"))
+            await ui.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
+        await ui.ExecuteScriptAsync("const slider=document.querySelector('#wave-coverage');slider.value=37;slider.dispatchEvent(new Event('input'))");
+        await Task.Delay(300);
+        const string changed="document.querySelector('#wave-coverage').valueAsNumber===37";
+        if(await bg.ExecuteScriptAsync(changed)!="true")throw new Exception("Wave update not delivered");
         editor.Close();
         await Settings();
+        if(await editor.View.CoreWebView2.ExecuteScriptAsync(changed)!="true")throw new Exception("Wave setting lost");
         if(await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('[aria-pressed=true]').dataset.mode")!="\"loop\"")
             throw new Exception("Preferences did not persist");
         if(!layer.IsAttached(wall.Handle)||await bg.ExecuteScriptAsync("document.querySelector('#fallback').hidden && !document.hidden && document.body.classList.contains('wallpaper')")!="true")
@@ -220,7 +230,7 @@ internal sealed class Wallpaper : ApplicationContext {
         if(await bg.ExecuteScriptAsync("window.testFrames")!="3")throw new Exception("Animation stalled in child window");
         using(var file=File.Create("wall.png"))
             await bg.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
-        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / mock host / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
+        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / mock host / wave sliders / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
         Quit();
     }
     [STAThread] static void Main(string[] args){

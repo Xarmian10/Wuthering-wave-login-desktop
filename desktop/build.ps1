@@ -1,8 +1,9 @@
-param([switch]$Test)
+param([switch]$Test,[switch]$Stage)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)
 $version='1.0.3537.50'
 $out='outputs\WuwaLogin'
+if($Stage){$out='.cache\stage\WuwaLogin'}
 $sdk='.cache\webview'
 New-Item -ItemType Directory -Force -Path $out,'.cache' | Out-Null
 if(!(Test-Path '.cache\webview.zip')){

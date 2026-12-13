@@ -22,7 +22,7 @@ const harness=`
         names.map((_,k)=>Number(k===i));
       transition=0;
       if(movie)shared.uTime.value=samples?i+.5:i/30;
-      draw();
+      draw(shared.uTime.value);
       const jpg=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.955));
       await fetch('/'+n,{method:'POST',body:jpg});
     }

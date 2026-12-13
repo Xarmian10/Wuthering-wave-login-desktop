@@ -42,6 +42,9 @@ function hill(s,d,k,axis){
 // A single outgoing pulse on the actual bank and mountain triangles. Both
 // camera passes sample the same world coordinates, including mesh scale.
 const terrainWave=`
+  uniform vec4 waveClock, waveBand;
+  uniform float shoulder;
+  varying float vPath;
   float gridLines(vec2 uv,vec2 footprint){
     vec2 dist=abs(fract(uv+.5)-.5)/footprint;
     vec2 aa=1.-smoothstep(vec2(.0),vec2(.88*max(1.,uHeight/1080.)),dist);
@@ -51,12 +54,15 @@ const terrainWave=`
   vec3 terrainWave(vec3 base,vec3 world){
     vec3 p=world-vec3(0.,.71,-5.);
     float r=length(p*vec3(.86,.64,1.));
-    // Time the front and tail at each surface point. Wrapping local age
-    // keeps both fades continuous even where the pulse crosses a cycle.
-    const float fadeIn=1.4, fadeOut=2.1, speed=.46;
-    float peakTime=(log(1.+r/16.)+.49)/speed;
-    float age=mod(uTime-peakTime+fadeIn,10.);
-    float wave=smoothstep(0.,fadeIn,age)*(1.-smoothstep(fadeIn,fadeIn+fadeOut,age));
+    // Evaluate both adjacent crests. Even if waves overlap, the dim
+    // shoulders don't add up to a second highlight at the cycle seam.
+    float phase=waveClock.x, period=waveClock.y;
+    float age=mod(phase-waveClock.w-vPath*waveClock.z,period);
+    float incoming=period-age;
+    float tail=1.-smoothstep(waveBand.x,waveBand.x+waveBand.w,age);
+    float lead=1.-smoothstep(waveBand.x,waveBand.x+waveBand.z,incoming);
+    float core=gauss(min(age,incoming)/waveBand.y);
+    float wave=mix(shoulder*max(tail,lead),1.,core);
     vec2 uv=mat2(.997,-.077,.077,.997)*vec2(p.x,-p.z)/3.2;
     vec2 footprint=max(fwidth(uv),vec2(.0001));
     if(wave<=0.)return base;
@@ -74,9 +80,10 @@ const terrainWave=`
 const vert=`
   varying vec3 vPos,vN,vWorld;
   varying float vShadow;
-  attribute float shade;
+  attribute float shade,wavePath;
+  varying float vPath;
   void main(){
-    vN=normal; vPos=position;vShadow=shade;
+    vPath=wavePath; vN=normal; vPos=position;vShadow=shade;
     vWorld=(modelMatrix*vec4(position,1.)).xyz;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`;
@@ -170,7 +177,84 @@ function escarpment(a,d,radius){
   const cross=Math.pow(wall,1.52)*(1+grooves);
   return .43+(radius-3)*slope*(1-cross)-2.4*wall**5;
 }
+// Filter actual elevation, before normals and occlusion are calculated.
+// Keep the long east crest and the west rock spurs, soften the small folds.
+function soften(pos,nx,nz,k){
+  const stride=nx+1;
+  let heights=Float32Array.from({length:pos.count},(_,i)=>pos.getY(i));
+  for(const horizontal of [true,false]){
+    const radius=horizontal?[6,13,11,7][k]:[2,4,4,3][k];
+    const weights=Array.from({length:radius+1},(_,i)=>Math.exp(-3*(i/radius)**2));
+    const dst=new Float32Array(pos.count);
+    for(let i=0;i<pos.count;i++){
+      const n=horizontal?i%stride:Math.floor(i/stride);
+      const last=horizontal?nx:nz,step=horizontal?1:stride;
+      let sum=0,total=0;
+      for(let j=Math.max(-radius,-n);j<=Math.min(radius,last-n);j++){
+        const w=weights[Math.abs(j)];
+        sum+=heights[i+j*step]*w;total+=w;
+      }
+      dst[i]=sum/total;
+    }
+    heights=dst;
+  }
+  for(let i=0;i<pos.count;i++){
+    const side=smooth(.08,.58,Math.abs((i%stride)/nx-.5)*3.11);
+    const y=pos.getY(i),strength=(.64+.32*side)*(k===3?.85:1.);
+    const gain=1-side*[.13,.19,.12,0][k];
+    pos.setY(i,(y+(heights[i]-y)*strength)*gain);
+  }
+}
+
+// Profile the visible skyline from the fixed camera. The two sides have
+// different depths, so time the final climb by elevation relative to each
+// ray's own horizon. Mirrored angles reach the ridge together, center last.
+function mapRoute(terrain){
+  const horizon=new Float32Array(512);
+  for(const mesh of terrain){
+    const pos=mesh.geometry.attributes.position,S=mesh.scale.x;
+    const path=new Float32Array(pos.count),angle=new Float32Array(pos.count);
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i)*S,d=-pos.getZ(i)*S-5;
+      const r=Math.max(.01,Math.sqrt(x*x+d*d));
+      const a=Math.atan2(x,d),bin=Math.round(clamp(.5+a/3.2)*511);
+      const slope=(pos.getY(i)*S-.71)/r;
+      horizon[bin]=Math.max(horizon[bin],slope);
+      angle[i]=a;path[i]=slope;
+    }
+    mesh.geometry.setAttribute('wavePath',new T.BufferAttribute(path,1));
+    mesh.geometry.userData.azimuth=angle;
+  }
+  const ridge=horizon.map((v,i)=>{
+    let sum=0;
+    for(let j=-3;j<=3;j++)sum+=(4-Math.abs(j))*horizon[Math.min(511,Math.max(i+j,0))];
+    return Math.max(.085,.42*v+.58*sum/16);
+  });
+  for(const mesh of terrain){
+    const geo=mesh.geometry,pos=geo.attributes.position,S=mesh.scale.x;
+    const path=geo.attributes.wavePath.array,angle=geo.userData.azimuth;
+    for(let i=0;i<pos.count;i++){
+      const a=angle[i],u=clamp(.5+a/3.2)*511,j=Math.floor(u);
+      const top=ridge[j]+(u-j)*(ridge[Math.min(j+1,511)]-ridge[j]);
+      const h=clamp(path[i]/top),side=clamp(Math.abs(a)/1.07);
+      const r=Math.hypot(pos.getX(i)*S,-pos.getZ(i)*S-5);
+      const depth=clamp(Math.log((r+12)/15)/Math.log(232/15));
+      // At occlusion boundaries the next visible triangle can be a
+      // hundred units farther away. Match its phase by apparent height
+      // above the valley floor, keeping perspective travel at the shores.
+      // Ease the last few percent onto the crest so tiny variations in
+      // the smoothed horizon cannot leave one wing lit a frame longer.
+      const slopeTravel=.32+.68*(h+(1-h)*smooth(.90,.975,h));
+      const approach=.58*depth+.42*h;
+      const blend=smooth(16,39,r)*(.56+.44*smooth(0,.15,h));
+      const route=approach+(slopeTravel-approach)*blend;
+      path[i]=route*(1-.28*side*smooth(.28,.92,route));
+    }
+    delete geo.userData.azimuth;
+  }
+}
 export function mountains(scene){
+  const terrain=[];
   [30,53,88,138].forEach((distance,k)=>{
     const nx=k===0?230:584,nz=k===0?48:101;
     const geo=new T.PlaneGeometry(1,1,nx,nz);
@@ -199,6 +283,7 @@ export function mountains(scene){
         pos.setXYZ(i*(nx+1)+j,Math.sin(a)*radius,height,-Math.cos(a)*radius);
       }
     }
+    soften(pos,nx,nz,k);
     for(let i=0;i<=nz;i++) for(let j=0;j<=nx;j++){
       const idx=i*(nx+1)+j,sign=j<nx/2?1:-1;
       let block=0;
@@ -215,7 +300,7 @@ export function mountains(scene){
     const material=shader(vert,frag,{uniforms:{...shared,layer:{value:k}}});
     const mesh=new T.Mesh(geo,material);
     mesh.scale.setScalar([1.51,1.64,1.65,1.64][k]);
-    scene.add(mesh);
+    scene.add(mesh);terrain.push(mesh);
   });
   // Snow-covered tongues of rock extend into the lake on either side.
   for(const side of [-1,1]){
@@ -260,9 +345,10 @@ export function mountains(scene){
     const m=shader(`
       varying vec3 world,norm;
       varying float stone;
-      attribute float ridge;
+      attribute float ridge,wavePath;
+      varying float vPath;
       void main(){
-        stone=ridge;world=(modelMatrix*vec4(position,1.)).xyz;norm=normal;
+        vPath=wavePath;stone=ridge;world=(modelMatrix*vec4(position,1.)).xyz;norm=normal;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,`
       ${terrainWave}
@@ -292,6 +378,7 @@ export function mountains(scene){
         gl_FragColor=vec4(terrainWave(col,world),1.);
       }`);
     const shelf=new T.Mesh(bank,m);
-    scene.add(shelf);
+    scene.add(shelf);terrain.push(shelf);
   }
+  mapRoute(terrain);
 }
