@@ -13,11 +13,11 @@ const harness=`
     shared.uTime.value=.7;
     const movie=${movie};
     for(let i=0;i<(movie?480:4);i++){
-      const index=movie?Math.floor(i/120):i;
       const n=movie?String(i):names[i];
-      current=names[(index+1)%4];
-      from=names.map((_,k)=>Number(k===index));
-      transition=movie?Math.max(0,(i%120-71)/48):0;
+      // Sample one full minute at 3.75x while the water moves at real time.
+      from=movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
+        names.map((_,k)=>Number(k===i));
+      transition=0;
       if(movie)shared.uTime.value=.7+i/30;
       draw();
       const jpg=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.955));

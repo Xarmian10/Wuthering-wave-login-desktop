@@ -3,10 +3,25 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {defaults,names,period,valid,settings} from '../src/cycle.js';
+import {defaults,names,sample,valid,settings} from '../src/cycle.js';
 for(let t=0;t<1440;t++){
-  const date=new Date(2026,1,1,Math.floor(t/60),t%60);
-  assert.equal(period(defaults,date),t<300?'night':t<480?'dawn':t<1020?'day':t<1140?'dusk':'night');
+  const date=Date.UTC(2026,11,1,-8,t);
+  assert.equal(sample(settings(),date).name,t<395?'night':t<480?'dawn':t<1050?'day':t<1085?'dusk':'night');
+}
+for(const prefs of [settings(),settings({mode:'loop',minutes:1,epoch:0}),settings({times:['00:00','00:01','00:02','23:59']})]){
+  const end=prefs.mode==='loop'?60000:86400000;
+  const step=prefs.mode==='loop'?10:100;
+  let previous=sample(prefs,0).weights;
+  const seen=new Set();
+  for(let t=step;t<=end;t+=step){
+    const {name,weights}=sample(prefs,t);
+    seen.add(name);
+    assert(Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-8);
+    assert(weights.every((v,i)=>v>=0&&Math.abs(v-previous[i])<.01));
+    previous=weights;
+  }
+  assert.equal(seen.size,4);
+  assert.deepEqual(previous,sample(prefs,0).weights);
 }
 assert(!valid(['06:00','06:00','18:00','21:00']));
 assert(!valid(['05:00','08:00','17:00','24:00']));
@@ -37,7 +52,7 @@ setTimeout(()=>{
  const colors=[];
  for(const n of ['dawn','day','dusk','night']){
    q('[data-mode='+n+']').click();
-   for(let i=0;i<18;i++)frame();
+   for(let i=0;i<32;i++)frame();
    colors.push(hash());
    check(document.body.dataset.period===n,'switch '+n);
  }
@@ -45,6 +60,9 @@ setTimeout(()=>{
  frame();check(hash()!==colors.at(-1),'animation');
  q('#pause').click();frame();const frozen=hash();frame();check(hash()===frozen,'pause');
  q('#pause').click();frame();check(hash()!==frozen,'resume');
+ q('[data-mode=loop]').click();check(!q('#duration').hidden,'duration');
+ q('#minutes').value='5';q('#minutes').dispatchEvent(new Event('change'));
+ check(JSON.parse(localStorage.getItem('lahai-ro.v1')).minutes===5,'loop minutes');
  q('[data-mode=auto]').click();
  const time=q('input');
  time.value='04:15';time.dispatchEvent(new Event('change'));
@@ -63,3 +81,19 @@ const out=spawnSync(chrome,['--headless','--disable-background-networking','--en
 const result=out.stdout?.match(/<title>(.*?)<\/title>/s)?.[1];
 console.log(result?.slice(0,500),out.error||'');
 assert(result?.startsWith('PASS '));
+
+// Force the poster path without changing browser or driver settings.
+const fallback=`<script>
+HTMLCanvasElement.prototype.getContext=()=>null;
+setTimeout(()=>{
+  document.querySelector('[data-mode=night]').click();
+  setTimeout(()=>{
+    const imgs=document.querySelectorAll('.still');
+    if(imgs.length===4 && imgs[3].style.opacity==='1' && !imgs[3].hidden)document.title='PASS fallback';
+  },3400);
+},100);
+</script>`;
+fs.writeFileSync('.cache/stills.html',html.replace('<body>','<body>'+fallback));
+const stills=spawnSync(chrome,['--headless','--disable-background-networking','--user-data-dir='+path.resolve('.cache/stills-profile'),'--dump-dom','--virtual-time-budget=4200',pathToFileURL(path.resolve('.cache/stills.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:64000000,timeout:60000});
+assert(stills.stdout?.includes('<title>PASS fallback</title>'));
+console.log('PASS fallback');

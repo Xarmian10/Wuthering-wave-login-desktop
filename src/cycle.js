@@ -1,14 +1,32 @@
 export const names=['dawn','day','dusk','night'];
 export const labels=['清晨','白天','黄昏','夜晚'];
-export const defaults=['05:00','08:00','17:00','19:00'];
+export const defaults=['06:35','08:00','17:30','18:05'];
 export function valid(times){
   return Array.isArray(times)&&times.length===4&&times.every((t,i)=>
     typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t)&&(!i||t>times[i-1]));
 }
-export function period(times,date){
-  const minute=date.getHours()*60+date.getMinutes();
-  const index=times.findLastIndex(t=>+t.slice(0,2)*60 + +t.slice(3)<=minute);
-  return names[index<0?3:index];
+// Fixed UTC+8, independent of the computer's time zone.
+export function sample(prefs,now){
+  const {mode,times,minutes,epoch}=prefs;
+  const fixed=names.indexOf(mode);
+  if(fixed>=0)return {name:mode,weights:names.map(n=>+(n===mode))};
+  const loop=mode==='loop';
+  const span=loop?minutes:1440;
+  // Start a new loop in dawn light. The final night blends back through the seam.
+  const minute=loop?(now-epoch)/60000+span*.1:now/60000+480;
+  const position=((minute%span)+span)%span;
+  const starts=loop?[0,.2,.54,.66].map(v=>v*span):times.map(t=>+t.slice(0,2)*60 + +t.slice(3));
+  let i=starts.findLastIndex(t=>t<=position);
+  if(i<0)i=3;
+  const duration=(i===3?span+starts[0]:starts[i+1])-starts[i];
+  const elapsed=(position-starts[i]+span)%span;
+  const blend=loop?Math.min(span*.085,duration*.65):Math.min(20,duration*.5);
+  const x=Math.min(1,elapsed/blend);
+  const t=x*x*(3-2*x);
+  const weights=[0,0,0,0];
+  weights[i]=t;
+  weights[(i+3)%4]=1-t;
+  return {name:names[i],weights};
 }
 
 // Palettes are in display space, matching the original custom shaders.
@@ -22,6 +40,8 @@ const ramps=[
 export const channels=['topSky','midSky','glow','cloud','basalt','shadeIce','snowLight','rimLight','deepWater','ringLight','rockAir'];
 export const palettes=ramps.map(row=>row.split(' ').map(hex=>hex.match(/../g).map(s=>parseInt(s,16)/255)));
 export function settings(input){
-  return {mode:[...names,'auto'].includes(input?.mode)?input.mode:'auto',
+  return {mode:[...names,'auto','loop'].includes(input?.mode)?input.mode:'auto',
+    minutes:[1,5,15,30,60,120].includes(input?.minutes)?input.minutes:15,
+    epoch:Number.isSafeInteger(input?.epoch)?input.epoch:Date.now(),
     times:valid(input?.times)?input.times:defaults.slice(),fps:[24,30,60].includes(input?.fps)?input.fps:30};
 }
