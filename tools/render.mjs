@@ -5,15 +5,17 @@ import http from 'node:http';
 import path from 'node:path';
 const read=f=>fs.readFileSync(f,'utf8');
 const width=Number(process.argv[2]||2560);
+const ultra=process.argv.includes('--ultra');
 const samples=process.argv.includes('--samples');
 const wave=samples||process.argv.includes('--wave');
 const movie=wave||process.argv.includes('--movie');
-const folder=samples?'.cache/wave-samples':wave?'.cache/wave':'.cache/frames';
-if(movie)fs.mkdirSync(folder,{recursive:true});
+const folder=ultra?'.cache/ultra':samples?'.cache/wave-samples':wave?'.cache/wave':'.cache/frames';
+if(movie||ultra)fs.mkdirSync(folder,{recursive:true});
 const harness=`
   (async()=>{
-    paused=true;resize(${width},${Math.round(width*9/16)},1);
-    shared.uTime.value=4.75;
+    prefs.wave=waveSettings();
+    paused=true;resize(${width},${Math.round(width*9/(ultra?32:16))},1);
+    shared.uTime.value=1.86;
     const movie=${movie},wave=${wave},samples=${samples};
     for(let i=0;i<(samples?10:wave?300:movie?480:4);i++){
       const n=movie?String(i):names[i];
@@ -21,8 +23,8 @@ const harness=`
       from=wave?[0,0,1,0]:movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
         names.map((_,k)=>Number(k===i));
       transition=0;
-      if(movie)shared.uTime.value=samples?i+.5:i/30;
-      draw(shared.uTime.value);
+      if(movie)shared.uTime.value=samples?(i+.5)*prefs.wave.period/10:i/30;
+      draw(shared.uTime.value%prefs.wave.period);
       const jpg=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.955));
       await fetch('/'+n,{method:'POST',body:jpg});
     }
@@ -44,7 +46,7 @@ const server=http.createServer((req,res)=>{
      fs.writeFileSync(folder+req.url+'.jpg',all);res.end('ok');return;
    }
    if(/^\/(night|day|dawn|dusk)$/.test(req.url)){
-     fs.writeFileSync('previews'+req.url+'.jpg',all);res.end('ok');return;
+     fs.writeFileSync((ultra?folder:'previews')+req.url+'.jpg',all);res.end('ok');return;
    }
    console.log(req.url,all.toString().slice(-2000));res.end();proc.kill();server.close();process.exit(req.url==='/done'?0:1);
  });

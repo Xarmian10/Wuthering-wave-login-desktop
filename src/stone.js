@@ -97,9 +97,9 @@ const rockFrag=`
       col+=vec3(.098,.106,.167)*sat(-N.y);
       col*=albedo;
       col+=vec3(.138,.165,.154)*diff*diff;
-      float haze=.56+.135*smoothstep(82.,148.,-vPos.z);
+      float haze=.63+.16*smoothstep(82.,148.,-vPos.z);
       col=mix(col*.86+rockAir*.20,mix(rockAir,glow,.37),haze);
-      col+=snowLight*.36*pow(diff,2.);
+      col+=snowLight*.275*pow(diff,2.);
     }
     gl_FragColor=vec4(col,1.);
   }`;
@@ -108,19 +108,20 @@ export function stones(scene){
   // Preserve the deterministic asteroid belt independently of the foreground.
   for(let i=0;i<315;i++)rng();
   const air=[
-    [.062,.312,110,.046,.102,.056,-.46],[.004,.26,110,.044,.031,.046,-.25],
-    [-.074,.266,101,.064,.043,.039,-.37],[-.117,.299,99,.025,.02,.026,.26],
-    [.135,.247,104,.029,.044,.036,-.32],[-.013,.406,103,.025,.022,.028,.09],
+    [.064,.315,110,.053,.102,.056,-.48],[.008,.268,110,.056,.047,.046,.55],
+    [-.072,.259,101,.061,.04,.043,-.35],[-.116,.281,99,.031,.025,.026,.42],
+    [.137,.227,104,.034,.049,.036,-.25],[-.013,.406,103,.025,.022,.028,.09],
     [.168,.355,94,.037,.015,.022,.59],[-.18,.343,95,.022,.013,.024,-.38],
-    [-.156,.22,114,.033,.014,.026,-.25],[.112,.395,108,.016,.027,.02,-.46]
+    [-.156,.22,114,.033,.014,.026,-.25],[.083,.398,108,.021,.036,.02,.21],
+    [.033,.328,103,.025,.04,.03,-.52],[.041,.507,108,.017,.024,.016,.31]
   ];
-  for(let i=0;i<2700;i++){
-    let s=(rng()-.5)*1.4;
+  for(let i=0;i<3950;i++){
+    const s=(rng()+rng()-1)*1.03;
     let d=88+rng()*68;
-    let h=.322-.432*s-.076*s*s+((rng()+rng()+rng())-1.5)*(.10+.13*rng())*(1.-s*.49);
-    let size=.00045+.008*rng()**6;
+    let h=.309-.477*s-.076*s*s+((rng()+rng()+rng())-1.5)*(.09+.075*rng())*(1.-s*.49);
+    let size=.00058+.006*rng()**5;
     if(i<65)size+=.005*rng();
-    if(h<.098) continue;
+    if(h<.105) continue;
     air.push([s,h,d,size*(.68+rng()),size*(.6+.7*rng()),size,rng()*Math.PI]);
   }
   for(let i=0;i<2390;i++)rng();
@@ -128,7 +129,7 @@ export function stones(scene){
     const geos=[];
     for(const [idx,data] of items.entries()){
       let [x,y,z,rx,ry,rz,rot]=data;
-      const d=z;x*=d;y=2.45+y*d;z=10-d;rx*=d;ry*=d;rz*=d;
+      const d=z;x*=d;y=-.2+y*d;z=10-d;rx*=d;ry*=d;rz*=d;
       const detail=idx<3?29:idx<10?12:rx>.65?1:0;
       const geo=makeStone(detail,idx+910);
       geo.scale(rx,ry,rz);

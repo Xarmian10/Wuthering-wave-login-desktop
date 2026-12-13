@@ -4,18 +4,31 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {defaults,names,sample,valid,settings} from '../src/cycle.js';
-import {waveFrame,waveSettings,phaseAt} from '../src/wave.js';
+import {waveFrame,waveSettings,phaseAt,classicWave} from '../src/wave.js';
 import {Scene} from 'three';
-import {mountains} from '../src/land.js';
+import {mountains,cameraPitch,verticalFov} from '../src/land.js';
 
 const wave=waveSettings(),frame=waveFrame(wave);
-assert.equal(waveSettings({speed:NaN}).speed,1);
+assert.equal(waveSettings({speed:NaN}).speed,2.45);
+assert.equal(wave.period,4.76);
+assert(Math.abs(frame.travel-2.12)<.01);
+assert(frame.peak+frame.travel+frame.half+wave.fall<wave.period);
+assert(wave.rise<wave.fall && wave.crest<wave.coverage);
+assert.equal(waveSettings(classicWave).power,100);
+assert.equal(waveFrame(waveSettings(classicWave)).travel,5.2);
+assert.equal(settings({wave:classicWave}).wave.period,10);
+assert.equal(waveSettings({power:-1}).power,0);
 assert.equal(waveSettings({coverage:999}).coverage,55);
-assert.equal(phaseAt({wave,waveEpoch:2000},1000),9);
+assert.equal(phaseAt({wave,waveEpoch:2000},1000),3.76);
 assert.equal(waveFrame({...wave,coverage:45}).core,frame.core);
-assert.equal(waveFrame({...wave,speed:2}).travel,frame.travel/2);
+assert.equal(waveFrame({...wave,speed:2}).travel,waveFrame({...wave,speed:1}).travel/2);
 const terrain=new Scene();
-mountains(terrain);
+const shore=mountains(terrain);
+assert.equal(shore.image.width,239);
+assert(shore.image.data.some(x=>x!==0));
+const silhouette=Array(1280).fill(Infinity);
+const focal=360/Math.tan(verticalFov*Math.PI/360);
+const c=Math.cos(cameraPitch),s=Math.sin(cameraPitch);
 // The skyline on the left and right lies on different meshes. Check
 // the last visible wave arrival in mirrored angular bins.
 const ends=new Float32Array(201);
@@ -23,12 +36,22 @@ for(const mesh of terrain.children){
   const pos=mesh.geometry.attributes.position,S=mesh.scale.x;
   const path=mesh.geometry.attributes.wavePath;
   for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i)*S,y=pos.getY(i)*S-.71,z=-pos.getZ(i)*S-5;
+    const distance=c*z+s*y;
+    const column=Math.round(640+focal*x/distance);
+    if(distance>0&&column>=0&&column<1280){
+      silhouette[column]=Math.min(silhouette[column],360-focal*(c*y-s*z)/distance);
+    }
     const t=path.getX(i);
     assert(t>=0&&t<=1);
     const angle=Math.atan2(pos.getX(i)*S,-pos.getZ(i)*S-5);
     const bin=100+Math.round(angle*100);
     if(bin>=0&&bin<=200)ends[bin]=Math.max(ends[bin],t);
   }
+}
+for(const [x,y] of [[160,268],[392,332],[640,424],[1040,268],[1114,268],[1200,257]]){
+  const top=Math.min(...silhouette.slice(x-5,x+6));
+  assert(Math.abs(top-y)<9,'skyline at '+x+' = '+top);
 }
 assert(ends[100]>.99);
 let skew=0;
@@ -108,18 +131,21 @@ setTimeout(()=>{
  check(!q('#wavePane').hidden && q('#lightPane').hidden,'wave panel');
  q('#pause').click();
  function slide(id,v){const el=q('#'+id);el.value=v;el.dispatchEvent(new Event('input'));frame()}
- slide('phase',5.4);
+ slide('phase',1.86);
  const narrow=hash();
  slide('wave-crest',9);
  check(hash()!==narrow,'paused crest adjustment');
- const changed={coverage:38,crest:7,halo:45,rise:2.1,fall:2.8,speed:1.55,period:13.5};
+ const changed={coverage:38,crest:7,halo:45,power:65,rise:2.1,fall:2.8,speed:3.05,period:13.5};
  for(const [k,v] of Object.entries(changed)){
    slide('wave-'+k,v);
    check(JSON.parse(localStorage.getItem('lahai-ro.v1')).wave[k]===v,'persist '+k);
  }
  check(q('#phase').max==='13.5','period scrub range');
+ q('#classicWave').click();
+ check(q('#wave-speed').value==='1'&&q('#phase').max==='10','classic preset');
  q('#restoreWave').click();
- check(q('#wave-crest').value==='4'&&time.value==='04:15','wave reset only');
+ check(q('#wave-crest').value==='5'&&time.value==='04:15','wave reset only');
+ check(q('#phase').max==='4.76'&&q('#wave-period').value==='4.76','reference period');
  q('#restart').click();frame();
  check(q('#phase').valueAsNumber<.5,'restart');
  q('#close').click();check(!q('dialog').open,'close');

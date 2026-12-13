@@ -1,11 +1,11 @@
 import * as T from 'three';
 import {shared,setLight} from './common.js';
 import {firmament,motes} from './sky.js';
-import {mountains} from './land.js';
+import {mountains,cameraPitch,verticalFov} from './land.js';
 import {stones} from './stone.js';
 import {lake} from './lake.js';
 import {canopy} from './canopy.js';
-import {controls,waveSettings,waveFrame,phaseAt} from './wave.js';
+import {classicWave,controls,waveSettings,waveFrame,phaseAt} from './wave.js';
 import {names,labels,defaults,sample,settings,valid} from './cycle.js';
 
 const $=s=>document.querySelector(s);
@@ -85,7 +85,7 @@ function fill(input,value){
 function showPhase(phase){
   if(!panel.open||$('#wavePane').hidden)return;
   if(!seek.matches(':active'))fill(seek,phase);
-  $('#clock').value=phase.toFixed(2)+' / '+prefs.wave.period.toFixed(1)+' 秒';
+  $('#clock').value=phase.toFixed(2)+' / '+prefs.wave.period.toFixed(2)+' 秒';
 }
 function setPhase(value){
   prefs.waveEpoch=(frozen||Date.now())-Math.round(value*1000);
@@ -114,11 +114,12 @@ const sliders=controls.map(([key,label,min,max,step,,unit])=>{
   return ()=>{
     const value=prefs.wave[key];
     fill(input,value);
-    out.value=(unit==='秒'?value.toFixed(1):unit==='×'?value.toFixed(2):value)+unit;
+    out.value=(unit==='秒'?value.toFixed(key==='period'?2:1):unit==='×'?value.toFixed(2):value)+unit;
     input.setAttribute('aria-valuetext',out.value);
   };
 });
 seek.oninput=()=>setPhase(seek.valueAsNumber);
+$('#classicWave').onclick=()=>tune(waveSettings(classicWave));
 $('#restoreWave').onclick=()=>tune(waveSettings());
 $('#restart').onclick=()=>{
   if(paused)$('#pause').click();
@@ -242,14 +243,16 @@ update();
 setInterval(status,1000);
 function start(){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false});
-  const camera=new T.PerspectiveCamera(79,1,.045,580);
+  const camera=new T.PerspectiveCamera(verticalFov,1,.045,580);
   camera.layers.enable(2);
   camera.position.set(0,.71,-5);
-  camera.rotation.set(.287,0,0,'YXZ');
+  camera.rotation.set(cameraPitch,0,0,'YXZ');
   camera.updateMatrixWorld();
   const scene=new T.Scene();
-  firmament(scene);mountains(scene);stones(scene);canopy(scene);motes(scene);
-  const water=lake(scene);
+  firmament(scene);
+  const shore=mountains(scene);
+  stones(scene);canopy(scene);motes(scene);
+  const water=lake(scene,shore);
   function resize(w=innerWidth,h=innerHeight,dpr=devicePixelRatio){
     const scale=Math.min(dpr,2,Math.sqrt(8294400/(w*h)));
     const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
@@ -257,7 +260,7 @@ function start(){
     shared.uHeight.value=height;
     water.resize(width,height);
     camera.aspect=w/h;
-    camera.fov=79+10*T.MathUtils.clamp((1.5-camera.aspect)/1.07,0,1);
+    camera.fov=verticalFov+10*T.MathUtils.clamp((1.5-camera.aspect)/1.07,0,1);
     camera.updateProjectionMatrix();dirty=true;
   }
   layout=resize;
@@ -269,6 +272,7 @@ function start(){
     shared.waveClock.value.set(phase,w.period,travel,peak);
     shared.waveBand.value.set(half,core,w.rise,w.fall);
     shared.shoulder.value=w.halo/100;
+    shared.wavePower.value=w.power/100;
     showPhase(phase);
     blendLight();
     setLight(weights);

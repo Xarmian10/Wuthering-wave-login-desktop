@@ -28,14 +28,14 @@ export function firmament(scene) {
   }
   vec3 rings(vec2 p){
     float x=p.x;
-    float z=p.y-.322+x*.432+.076*x*x;
+    float z=p.y-.302+x*.477+.076*x*x;
     float d=z/(1.-.49*x);
     float u=1.6*x-.012*uTime;
     float b=bands(d,42.);
     float l=n(vec2(u*6.,d*310.));
-    float width=gauss((d-.014)/.091);
+    float width=gauss((d-.014)/.109);
     float aura=gauss(d/.162)*(.16+.27*n(vec2(5.*x,d*17.)));
-    float fade=smoothstep(.058,.222,p.y)*gauss((x+.024)/.64);
+    float fade=smoothstep(.058,.222,p.y)*gauss((x+.024)/.72);
     vec3 c=vec3(.16,.42,.49)*aura;
     float gaps=1.-.9*gauss((d-.047)/.006)-.62*gauss((d+.035)/.012)-.96*gauss((d-.085)/.008);
     float streaks=width*(pow(b,2.4)*1.62+.04+l*.095)*gaps;
@@ -43,7 +43,7 @@ export function firmament(scene) {
     streaks+=gauss((d+.086)/.007)*.26*b+gauss((d-.103)/.004)*.20*b;
     float f=gauss((d-.059)/.00125)+gauss((d+.019)/.00078)+gauss((d-.111)/.00068)*.48;
     streaks+=f*(.10+.15*l);
-    c+=mix(vec3(.45,.55,.72),vec3(.46,.93,.76),smoothstep(-.112,.03,d))*streaks;
+    c+=mix(vec3(.45,.55,.72),vec3(.54,.93,.77),smoothstep(-.112,.03,d))*streaks;
     c+=vec3(.41,.44,.47)*gauss((d+.038)/.048)*gauss(x/.27)*(.62+b);
     c+=vec3(.12,.22,.21)*width*pow(l,4.);
     c+=vec3(.20,.26,.31)*gauss(d/.106)*pow(rand(floor(p*1590.)),12.);
@@ -80,11 +80,11 @@ export function firmament(scene) {
     float high=fBm(vec2(p.x*3.,p.y*9.)+clouds*.54+drift*4.);
     float billow=fBm(vec2(p.x*6.,p.y*8.)+vec2(clouds,.2)+drift*8.);
     float plume=smoothstep(.27,.76,billow)*gauss((y-.31)/.17)*smoothstep(.24,.84,abs(a));
-    base=mix(base,cloud,plume*(.47+.28*lightMix.z));
+    base=mix(base,cloud,plume*(.35+.27*lightMix.z));
     base+=cloud*(.10+.15*lightMix.z)*(high-.43);
     base+=vec3(.07,.08,.105)*pow(gal,2.5)*veil;
     vec3 dots=stars(p+1.,49.,.32,1.)+stars(p,119.,.19,3.)*.52+stars(p+5.,237.,.12,2.)*(.06+gal*.26);
-    base+=dots*dot(lightMix,vec4(.19,.097,.085,.36))*smoothstep(.09,.29,p.y);
+    base+=dots*dot(lightMix,vec4(.12,.07,.07,.23))*smoothstep(.09,.29,p.y);
     vec3 band=rings(orbit)*(1.09+.13*lightMix.y+.19*lightMix.z);
     base+=band*(1.-base*.73)*ringLight*vec3(1.54,1.,1.);
     p.x=orbit.x;
@@ -95,7 +95,7 @@ export function firmament(scene) {
     vec2 g=vec2(a*66.,log(1.+elevation)*103.);
     vec2 width=max(fwidth(g),vec2(.0001));
     vec2 grid=1.-smoothstep(vec2(0.),width*.87*max(1.,uHeight/1070.),abs(fract(g)-.5));
-    base+=ringLight*max(grid.x,grid.y)*.035*smoothstep(.55,1.24,elevation)*(1.-smoothstep(1.22,1.88,elevation));
+    base+=ringLight*max(grid.x,grid.y)*.023*smoothstep(.55,1.24,elevation)*(1.-smoothstep(1.22,1.88,elevation));
     base+=.009*(rand(gl_FragCoord.xy)-.5);
     gl_FragColor=vec4(base,1.);
   }`,{depthWrite:false,depthTest:true});
@@ -120,7 +120,7 @@ export function motes(scene){
       gl_Position=projectionMatrix*v;
       size=clamp(62./-v.z,2.,14.)*uHeight/850.;
       gl_PointSize=max(2.,size);
-      alpha=(.2+.63*pow(.5+.5*sin(uTime*1.17+phi),2.))*smoothstep(3.,7.,-v.z);
+      alpha=(.11+.4*pow(.5+.5*sin(uTime*1.17+phi),2.))*smoothstep(3.,7.,-v.z);
     }`,`
     varying float alpha,size;
     void main(){

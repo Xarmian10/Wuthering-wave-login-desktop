@@ -33,10 +33,10 @@ export function sample(prefs,now){
 // Palettes are in display space, matching the original custom shaders.
 // Zenith, sky, haze, clouds, stone, ice shadow, snow, rim, water, ring scatter, debris.
 const ramps=[
- '101a2d 325385 b8ccf6 a9bfef 1e3554 657fa7 d3eafa 6ae9ff 182d4c 91f2ef 566d9c',
+ '111e32 304f7c abbfdf a9bfef 1e3554 657fa7 d3eafa 6ae9ff 182d4c 91f2ef 566d9c',
  '0e213b 215b86 65c5ea d3f3ff 113451 7399bb efffff 7efaff 12344b 8de9df 39638c',
  '101f20 364f41 c0cca1 f9d49e 172b2c 889284 fff5d3 fff5bb 162d31 8dede6 626e60',
- '0c1026 343b6b c9b8ee afa4dd 212649 636e9d c5d8f6 76e6ff 191e3c 9aefef 746c9e',
+ '0c1023 30365e c4b2e5 afa4dd 1b2140 56608b b1c2e6 76e6ff 191e3c 9aefef 746c9e',
 ];
 export const channels=['topSky','midSky','glow','cloud','basalt','shadeIce','snowLight','rimLight','deepWater','ringLight','rockAir'];
 export const palettes=ramps.map(row=>row.split(' ').map(hex=>hex.match(/../g).map(s=>parseInt(s,16)/255)));

@@ -13,7 +13,7 @@ export function canopy(scene){
     const depth=58+z*28;
     for(let i=0;i<=nx;i++){
       const x=(i/nx-.5)*7.4;
-      const ridge=.97+.21*Math.abs(x)+.13*Math.abs(Math.sin(3.21*x))+.073*Math.sin(6*x);
+      const ridge=.983+.16*Math.abs(x)+.13*Math.abs(Math.sin(3.21*x))+.073*Math.sin(6*x);
       const off=z+.055*Math.sin(x*5)+.043*noise(x*5,1.3);
       const h=ridge+Math.abs(off)*.9+.077*noise(x*2.7+1.4,z*2)+
         .036*noise(x*7,z*11)+.018*noise(x*23,z*26);
@@ -41,7 +41,7 @@ export function canopy(scene){
       vec3 line=1.-smoothstep(vec3(.0),max(fwidth(bary),vec3(.001))*.86*max(1.,uHeight/930.),bary);
       float wire=max(max(line.x,line.y),line.z);
       float light=.67+.33*sin(gl_FragCoord.x/uHeight*13.+uTime*.37);
-      gl_FragColor=vec4(mix(vec3(.09,.51,.74),ringLight,.27),(.013+.16*crest)*(.09+wire)*light);
+      gl_FragColor=vec4(mix(vec3(.09,.51,.74),ringLight,.27),(.008+.128*crest)*(.09+wire)*light);
     }`,{transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending});
   mat.forceSinglePass=true;
   const ceiling=new T.Mesh(geo.toNonIndexed(),mat);

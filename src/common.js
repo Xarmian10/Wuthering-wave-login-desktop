@@ -40,6 +40,7 @@ function textures() {
   return tex;
 }
 export const shared={uTime:{value:0},uMap:{value:textures()},uHeight:{value:800}};
+shared.wavePower={value:1};
 shared.shoulder={value:.34};
 shared.waveClock={value:new T.Vector4()};
 shared.waveBand={value:new T.Vector4()};

@@ -210,7 +210,7 @@ internal sealed class Wallpaper : ApplicationContext {
             if(result!="\""+name+"\"")throw new Exception("Settings relay failed "+name+" "+result);
         }
         await ui.ExecuteScriptAsync("document.querySelector('#waveTab').click();document.querySelector('#restoreWave').click();");
-        await ui.ExecuteScriptAsync("const seek=document.querySelector('#phase');seek.value=4.5;seek.dispatchEvent(new Event('input'))");
+        await ui.ExecuteScriptAsync("const seek=document.querySelector('#phase');seek.value=1.5;seek.dispatchEvent(new Event('input'))");
         await Task.Delay(350);
         using(var file=File.Create("wave-settings.png"))
             await ui.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
