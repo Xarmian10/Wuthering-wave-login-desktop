@@ -236,7 +236,9 @@ window.addEventListener('scene-ready',async()=>{
  q('[data-mode=loop]').click();check(!q('#duration').hidden,'duration');
  q('#minutes').value='5';q('#minutes').dispatchEvent(new Event('change'));
  check(JSON.parse(localStorage.getItem('lahai-ro.v1')).minutes===5,'loop minutes');
- q('[data-mode=auto]').click();
+ const automatic=q('[data-mode=auto]');
+ check(automatic.textContent==='真实日照时间' && q('#reset').textContent==='恢复默认时间','schedule labels');
+ automatic.click();
  const time=q('input');
  time.value='04:15';time.dispatchEvent(new Event('change'));
  check(JSON.parse(localStorage.getItem('lahai-ro.v1')).times[0]==='04:15','save');
@@ -431,6 +433,8 @@ window.addEventListener('scene-ready',async()=>{
  check(moved>.20*area,'vortex motion '+moved+'/'+area);
  selectWorld('lahai');
  check(!q('#pages').hidden && !q('#lightPane').hidden && time.value==='04:15','restore scene');
+ q('#reset').click();
+ check(Array.from(q('#times').querySelectorAll('input'),input=>input.value).join(',')==='06:35,08:00,17:30,18:05','default daily schedule');
  q('#waveTab').click();
  q('#restart').click();frame();
  check(q('#phase').valueAsNumber<.5,'restart');
@@ -527,4 +531,3 @@ window.requestAnimationFrame=cb=>{
 };
 </script>`;
 await run(check,'sample-profile',5500,cameraDemo);
-

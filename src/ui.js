@@ -173,7 +173,7 @@ document.body.innerHTML=`
 <div id="lightPane" role="tabpanel" aria-labelledby="lightTab">
 <nav aria-label="时段">
 <button data-mode="dawn">清晨</button><button data-mode="day">白天</button><button data-mode="dusk">黄昏</button><button data-mode="night">夜晚</button>
-<button data-mode="auto">深圳时间</button>
+<button data-mode="auto">真实日照时间</button>
 <button data-mode="loop">循环播放</button>
 </nav>
 <div id="status"></div>
@@ -181,7 +181,7 @@ document.body.innerHTML=`
 <option value="1">1 分钟</option><option value="5">5 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">1 小时</option><option value="120">2 小时</option>
 </select></label>
 <div id="times">
-<div class="row">时段起点 · UTC+8<button id="reset">恢复深圳 12 月</button></div>
+<div class="row">时段起点 · UTC+8<button id="reset">恢复默认时间</button></div>
 <label class="row">清晨<input type="time" required></label>
 <label class="row">白天<input type="time" required></label>
 <label class="row">黄昏<input type="time" required></label>
