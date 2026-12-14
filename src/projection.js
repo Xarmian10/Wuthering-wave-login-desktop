@@ -3,6 +3,8 @@ export const cameraPitch=.261, verticalFov=79;
 // Project world rays onto the fixed 1600 x 900 composition. Both the lake
 // and the main pass see the same layout, even on an ultrawide display.
 export const focal=450/Math.tan(verticalFov*Math.PI/360);
+// Xuanfang's light sits at the spark origin, in camera-plane coordinates.
+export const cityFocus=[800,489],cityDepth=278;
 export const projection=`
   vec2 composition(vec3 ray){
     vec3 up=vec3(0.,${Math.cos(cameraPitch)},${Math.sin(cameraPitch)});

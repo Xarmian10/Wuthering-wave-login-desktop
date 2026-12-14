@@ -15,9 +15,12 @@ const samples=process.argv.includes('--samples');
 const tideSamples=samples&&world==='rinascita';
 const wave=(samples&&!tideSamples)||process.argv.includes('--wave');
 const movie=samples||wave||process.argv.includes('--movie');
+const dawn=process.argv.includes('--dawn');
+if(dawn&&(world!=='xuanfang'||!movie||wave||bench||ultra))
+  throw new Error('Use --dawn with --xuanfang --movie');
 const frameDirs={lahai:'.cache/frames',xuanfang:'.cache/xuan-frames',rinascita:'.cache/rinascita-frames'};
 const shore=world==='rinascita'&&process.argv.includes('--shore');
-const folder=shore?(movie?'.cache/shore-frames':'.cache/shore'):ultra?'.cache/ultra':tideSamples?'.cache/tide-samples':samples?'.cache/wave-samples':
+const folder=dawn?'.cache/xuan-dawn-frames':shore?(movie?'.cache/shore-frames':'.cache/shore'):ultra?'.cache/ultra':tideSamples?'.cache/tide-samples':samples?'.cache/wave-samples':
   wave?'.cache/wave':movie?frameDirs[world]:study?'.cache/study':'previews';
 fs.mkdirSync(folder,{recursive:true});
 const harness=`
@@ -52,10 +55,11 @@ const harness=`
       return;
     }
     const movie=${movie},wave=${wave},samples=${samples},single=${single};
-    for(let i=0;i<(samples?10:wave?300:movie?480:${single}?1:4);i++){
+    const dawn=${dawn};
+    for(let i=0;i<(samples?10:wave?300:dawn?360:movie?480:single?1:4);i++){
       const n=movie?String(i):posterFor(prefs.world,single?'night':names[i]);
       // Sample one full minute at 3.75x while the water moves at real time.
-      from=single?[0,0,0,1]:wave?[0,0,1,0]:movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
+      from=single?[0,0,0,1]:wave?[0,0,1,0]:dawn?[1,0,0,0]:movie?sample({mode:'loop',minutes:1,epoch:0},i*60000/480).weights:
         names.map((_,k)=>Number(k===i));
       transition=0;
       if(movie)shared.uTime.value=samples?(i+.5)*(${tideSamples}?prefs.tide.period:prefs.wave.period)/10:i/30;
