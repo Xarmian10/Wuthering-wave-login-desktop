@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鸣潮 · 三版场景对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:36px 22px 72px;max-width:1220px;background:#0e1925;color:#e3edf6;font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,3vw,34px);font-weight:620;letter-spacing:1px}
+h2{font-size:21px;margin:26px 0 6px}
+h3{font-size:17px;color:#b9e2ef}
+p{color:#b6c8d8;margin-bottom:12px}
+a{color:#8fdbef}
+code{font:14px/1.6 Consolas,monospace;color:#c2dfe9;overflow-wrap:anywhere}
+nav{margin:18px 0 12px}
+label,footer{font-size:14px;color:#acc1d3}
+select{font:inherit;background:#182c3f;color:#eef6fa;border:1px solid #3b5366;border-radius:6px;padding:7px 10px}
+#stage{aspect-ratio:450/215;position:relative;overflow:hidden;background:#1a2935;--pos:50%;isolation:isolate}
+#stage img{position:absolute;width:100%;height:100%;left:0;top:0;user-select:none;pointer-events:none}
+#layer{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+#rule{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;background:white;transform:translateX(-1px)}
+#rule:after{content:"◀ ▶";font:13px/36px system-ui;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:40px;height:40px;text-align:center;border-radius:50%;border:2px solid white;background:#102338cc}
+#swipe{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+#stage:focus-within{outline:2px solid #9af4ff}
+.tag{position:absolute;top:12px;padding:3px 11px;background:#0a1a2cde;color:white;border-radius:4px;font-size:13px}
+#left{left:12px}#right{right:12px}
+footer{margin-top:8px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:26px;border-top:1px solid #375062;margin-top:24px;padding-top:22px}
+section p{font-size:15px;margin-top:5px}
+#missing{position:absolute;inset:44% 0 auto;background:#0a1a2c;text-align:center}
+</style>
+<header><h1>鸣潮 · 三版场景对照</h1><a id="play" href="../../index.html?world=lahai&mode=day">播放新版动态壁纸 ↗</a></header>
+<nav>
+<label>观察区域　<select id="region">
+<option value="all">完整画面</option>
+<option value="nearEast">近山 · 向阳坡</option><option value="nearWest">近山 · 背阴坡</option>
+<option value="cliff">岩壁细节</option><option value="snow">近岸雪粒</option>
+<option value="east">右侧山壁</option>
+<option value="west">左侧山脊</option>
+<option value="planet">碎星与倒悬建筑</option><option value="tail">碎星拖尾与星空</option>
+<option value="vortex">漩涡极光</option><option value="tide">潮汐浪脊</option>
+<option value="bank">水面和雪岸</option></select></label>
+<label>场景　<select id="ref">
+<option value="day">白天</option><option value="dawn">清晨</option>
+<option value="dusk">黄昏</option><option value="night">夜晚</option>
+<option value="frame">初始镜头 · frame-1</option>
+<option value="rinascita">黎娜西塔 · 极光潮汐</option>
+<option value="water">玄方 · 夜景</option></select></label>
+<label>对照　<select id="pair">
+<option value="game">实机与新版</option>
+<option value="before" disabled>材质升级前后 · 同一波浪</option>
+<option value="quiet" disabled>材质升级前后 · 关闭波浪</option>
+<option value="plain" disabled>实机与新版无波浪</option></select></label>
+</nav>
+<div id="stage">
+<img id="after" alt="新版地形">
+<div id="layer"><img id="before" alt="对照画面"></div>
+<div id="rule"></div><span class="tag" id="left">实机参考</span><span class="tag" id="right">新版壁纸</span>
+<input id="swipe" type="range" min="0" max="1000" value="500" aria-label="左右拖动比较实机与项目画面">
+<div hidden id="missing">该时段的对照图尚未生成，请切换对照组合。</div>
+</div>
+<footer><span>左右拖动分界线，或用方向键微调　<a href="../../outputs/Terrain-4K.png">查看原尺寸裁切</a></span><span id="caption"></span></footer>
+<section>
+<div><h3>左岸 · 岩肩和雪坡</h3><p>沿左侧倾斜岩层向谷底看。主峰、岩肩与前景雪坡分属不同网格，三角岩肩向右下延伸，前面的雪坡遮住了岩脚。</p></div>
+<div><h3>右壁 · 积雪和沟底</h3><p>从崖顶缺口向左下看，雪沟在坡脚汇入积雪。切到黄昏可以观察裸岩边缘。新版部分雪带仍偏整齐，厚度和分叉还有细调空间。</p></div>
+<div><h3>谷底 · 浅水和雪岸</h3><p>沿谷底平缓雪原观察水线。岸边和水面使用同一组采样点。白天与黄昏减弱倒影，清晨与夜晚保留星环反射。玄方使用更平缓的波纹，倒悬建筑与光束在湖面同步移动。可查看<a href="../../outputs/Xuanfang-lighting.jpg">四时段光照</a>。黎娜西塔的蓝色光幕映入湖面，近岸浪脊经过时会打散倒影。</p></div>
+</section>
+<h2>查看地形资产</h2>
+<p>新版沿用初始机位，Blender 生成六块网格和一张 8192 × 2816 主贴图。Three.js 按坡向叠加 2048 × 1024 岩缝、断面和雪脊细节，最后计算光照、雾和动态网格。旧版与新版静帧采用相同波浪时刻，实机参考的波浪位置随截图而异。</p>
+<footer><a href="../../src/terrain/valley.glb">地形 GLB</a><a href="../../src/terrain/relief.jpg">材质通道</a><a href="../../src/terrain/strata.jpg">细节层</a><a href="terrain.py">建模脚本</a><a href="../../outputs/Lahai-Roi.mp4">四时段视频</a><a href="../../outputs/Xuanfang.mp4">玄方视频</a><a href="../../outputs/Rinascita.mp4">黎娜西塔视频</a><a href="../../outputs/Rinascita-shore.mp4">近岸白浪</a><a href="../../outputs/Rinascita-banks.png">水线对比</a></footer>
+<script>
+const byId=id=>document.getElementById(id);
+const region=byId('region'),ref=byId('ref'),stage=byId('stage'),swipe=byId('swipe');
+const pair=byId("pair");
+const view={vortex:[304,28,680,396],tide:[0,486,1280,234],nearEast:[983,376,297,128],nearWest:[42,330,312,130],cliff:[1000,230,270,158],snow:[0,482,427,119],planet:[448,192,416,246],tail:[182,66,582,293],east:[830,200,450,215],west:[0,200,640,296],bank:[0,460,1280,260],all:[0,0,1280,720]};
+function show(img,src,[x,y,w,h]){
+  Object.assign(img.style,{width:128000/w+'%',height:72000/h+'%',left:-100*x/w+'%',top:-100*y/h+'%'});
+  img.src='../../'+src;
+}
+function display(){
+  const city=ref.value==='water',rina=ref.value==='rinascita';
+  for(const key of ['before','plain','quiet']){
+    const option=pair.querySelector('[value='+key+']');
+    option.disabled=rina||option.dataset.available!=='1'||(city&&key==='plain');
+    if(option.disabled && pair.value===key)pair.value='game';
+  }
+  const target=ref.value,quiet=pair.value==='quiet',previous=quiet||pair.value==='before',plain=quiet||pair.value==='plain',rect=view[region.value];
+  stage.style.aspectRatio=rect[2]+'/'+rect[3];
+  byId('missing').hidden=true;
+  const src={frame:'camera/frame-1',water:'xuanfang-water',rinascita:'rinascita-sky'}[target]||'lahai-ro/'+target;
+  const current={frame:'day',water:'xuanfang'}[target]||target;
+  byId('play').href='../../index.html?world='+(city?'xuanfang&mode=night':rina?current:'lahai&mode='+current);
+  const baseline=quiet?'.cache/fine/quiet/':'.cache/fine/before/';
+  const before=byId('before');
+  before.onerror=()=>{
+    if(previous||!['day','dawn'].includes(current)){
+      byId('missing').hidden=false;
+      return;
+    }
+    before.onerror=()=>{byId('missing').hidden=false};
+    show(before,'references/baseline/'+current+'.jpg',rect);
+    byId('left').textContent='拉海洛 v1.2.0';
+    byId('caption').textContent='本地实机图可选，当前使用旧版同机位渲染';
+  };
+  show(before,previous?baseline+current+'.jpg':'references/'+src+'.png',rect);
+  show(byId('after'),(plain?'.cache/study/':'previews/')+current+'.jpg',rect);
+  byId('left').textContent=previous?'上版 · 6K 主贴图':'实机参考';
+  byId('right').textContent=previous?'新版 · 8K 主贴图与细节层':plain?'新版 · 无波浪':'新版壁纸';
+  byId('caption').textContent=rina?'黎娜西塔 · 极光与湖面潮汐':previous?'4K 同机位 · 左旧右新':city?'玄方 · 夜景与实时反射':'参考图按 16∶9 对齐 · 波浪相位各异';
+}
+byId('after').onerror=()=>{byId('missing').hidden=false};
+for(const [id,folder] of [['before','fine/before'],['quiet','fine/quiet'],['plain','study']]){
+  const img=new Image();
+  img.onload=()=>{
+    pair.querySelector('[value='+id+']').dataset.available='1';
+    display();
+    if(params.get('pair')===id){pair.value=id;display();}
+  };
+  img.src='../../.cache/'+folder+'/day.jpg';
+}
+swipe.oninput=()=>stage.style.setProperty('--pos',swipe.value/10+'%');
+pair.onchange=region.onchange=ref.onchange=display;
+const params=new URLSearchParams(location.search);
+if(params.get('world')==='rinascita')ref.value='rinascita';
+if(params.get('world')==='xuanfang')ref.value='water';
+if(Object.hasOwn(view,params.get('region')))region.value=params.get('region');
+display();
+</script>
+</html>
