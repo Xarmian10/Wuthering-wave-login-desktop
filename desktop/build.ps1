@@ -33,7 +33,7 @@ $stream.Dispose()
 $gfx.Dispose()
 $pen.Dispose()
 $img.Dispose()
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:.cache\ring.ico "/out:$out\WuwaLogin.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$lib.Core.dll" "/r:$lib.WinForms.dll" desktop\ShellLayer.cs desktop\Program.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:.cache\ring.ico "/out:$out\WuwaLogin.exe" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$lib.Core.dll" "/r:$lib.WinForms.dll" desktop\ShellLayer.cs desktop\Program.cs
 if($LASTEXITCODE){throw 'Compilation failed'}
 if($Test){
     $proc=Start-Process -FilePath (Resolve-Path "$out\WuwaLogin.exe").Path -WorkingDirectory (Resolve-Path .cache).Path -WindowStyle Hidden -ArgumentList '--self-test' -PassThru
