@@ -1,10 +1,15 @@
 import * as T from 'three';
 import {shared,shader,smooth,clamp} from './common.js';
-import {projection} from './projection.js';
+import {projection,cameraPitch,verticalFov,cityFocus,cityDepth,focal} from './projection.js';
 import {breakers} from './tide.js';
 import {terrainWave} from './grid.js';
 
-export {cameraPitch,verticalFov} from './projection.js';
+export {cameraPitch,verticalFov};
+
+// Express the city's emitter relative to the fixed eye. The reflection pass
+// observes the same lighting even though its camera is below the lake.
+const emitter=new T.Vector3((cityFocus[0]-800)/focal,(450-cityFocus[1])/focal,-1)
+  .multiplyScalar(cityDepth).applyAxisAngle(new T.Vector3(1,0,0),cameraPitch);
 
 const vertex=`
   attribute float wavePath;
@@ -120,34 +125,80 @@ const fragment=`
       return moonlit*lightMix.w+lit*(1.-over*over/((.26+over)*max(.01,peak)));
     }
     if(xuan){
-      // The city is behind the ridge. Its spill travels down the valley,
-      // catching the inner faces and leaving the outer slopes in shadow.
-      float light=gauss((side+.16)/.49)*smoothstep(20.,155.,d);
-      float facing=sat(.49+.34*N.y-.55*side*N.x+.37*facet+.16*cavity);
-      float ice=sat(.12+.71*snow+.61*cavity+.59*facet);
-      vec3 color=mix(vec3(.033,.049,.078),vec3(.098,.143,.206),ice);
-      color*=.81+.28*facing+.26*facet+.48*mix(rockRelief,snowRelief,snow);
-      color+=vec3(.07,.12,.20)*gauss(side/.63)*(.69+.31*ice);
-      color+=vec3(.49,.67,1.)*light*facing*( .12+1.14*ice)*(.36+.62*exposure);
-      color+=vec3(.31,.58,.96)*crest*(.04+.14*light)*exposure;
-      color*=1.+.23*mix(rockRelief,snowRelief,snow);
-      vec3 ambient=lightMix.x*vec3(.132,.165,.197)+lightMix.y*vec3(.12,.27,.39)+lightMix.z*vec3(.187,.144,.22);
-      vec3 snowTint=lightMix.x*vec3(.338,.45,.515)+lightMix.y*vec3(.483,.715,.86)+lightMix.z*vec3(.545,.369,.439);
-      vec3 spill=lightMix.x*vec3(.95,.974,.78)+lightMix.y*vec3(.69,.91,1.)+lightMix.z*vec3(1.,.693,.396);
-      float openSky=sat(.29+.61*facing+.36*facet+.29*cavity+.47*snowRelief);
-      float sideLight=gauss((side-.65)/.49)*(.42+.7*exposure);
-      float slopeShade=.17+.68*openSky+.32*sideLight;
-      vec3 lit=mix(ambient*.52,snowTint,ice)*slopeShade;
-      lit+=spill*ice*(sideLight*(.153+.31*lightMix.y+.24*lightMix.z)+light*(.21+.53*facing));
-      lit+=spill*(.053+.19*crest)*exposure;
-      lit+=snowTint*.23*gauss(side/.63);
-      lit+=snowTint*(.14+.26*gauss(side/.41))*gauss((height-.048)/.113);
-      lit*=1.+.42*mix(rockRelief,snowRelief,snow);
-      // Compress the highlights together to preserve the snow's hue.
-      float peak=max(lit.r,max(lit.g,lit.b));
-      float shoulder=max(0.,peak-.68);
-      lit*=1.-shoulder*shoulder/((.33+shoulder)*max(.01,peak));
-      return color*lightMix.w+lit;
+      // Steep gullies carry snow into the lateral drifts at the lake.
+      vec2 offset=p-vec2(777.,601.);
+      float span=sqrt(sq(offset.x)+9100.);
+      float steep=smoothstep(6.,188.,-offset.y);
+      float floorLayer=smoothstep(1.3,3.,tier);
+      float dip=mix(.53+.082*offset.x/span,.000155*span,floorLayer);
+      // Wind-packed snow follows the shoulder before fanning across the
+      // valley. Surface V measures downslope travel from each local crest.
+      float travel=surface.y-crestV;
+      float shoulder=1.-smoothstep(.0,.067,travel);
+      vec2 flow=vec2(offset.x,offset.y+span*dip);
+      float curl=fb(flow*vec2(.009,.031)+tier);
+      flow.y+=mix(16.,8.,floorLayer)*(curl-.5)+.84*detail.b;
+      vec2 bedrock=vec2(offset.x,travel*510.+.054*span+12.*(curl-.5));
+      // Erosion varies slowly along the snow ribbons and sharply across them.
+      vec2 bed=flow*vec2(.004,.054)+tier*31.;
+      float drift=mix(n(bed),n(bedrock*vec2(.009,.067)+tier*31.),shoulder*.7);
+      float snowLine=fb(flow*vec2(.023,.39));
+      float sweep=.42*(drift-.5)+.24*(snowLine-.5);
+      float ribbon=mix(n(flow*vec2(.003,.082)+2.13*tier),
+                       n(bedrock*vec2(.006,.107)+2.13*tier),shoulder*.61);
+      float wind=smoothstep(.44,.77,ribbon+.12*(snowLine-.5));
+      float driftEdge=gauss((ribbon+.094*(snowLine-.5)-.64)/.079);
+      float facing=sat(.48+.27*N.y-.48*side*N.x+.33*facet+.13*cavity);
+      float ridgeLight=.29*facet+.24*cavity+.13*snowRelief;
+      float incline=sat(dot(N,normalize(vec3(-side,.52,.12))));
+      float ice=smoothstep(.29,.82,.53*cover+ridgeLight+sweep-.145*steep
+                         +shoulder*(.22*incline+.07*wind-.21));
+      float cut=smoothstep(.09,.35,sweep+.53*ridgeLight);
+      float streak=gauss((drift+.18*(snowLine-.5)-.68)/.061)*smoothstep(.29,.69,snowLine);
+      float jointWidth=sqrt(sq(.076)+.25*sq(fwidth(cover)));
+      float fracture=gauss((cover-.48)/jointWidth)*(.076/jointWidth)*sat(.47+1.45*facet+.94*detail.g);
+      float flake=smoothstep(.48,.84,fb(flow*vec2(.019,.47)+curl*.56));
+      float channel=gauss((span-104.)/464.);
+      float spill=gauss((offset.y+span*.12)/84.)*(.19+.81*channel);
+      float flare=gauss(offset.x/326.)*gauss((offset.y+12.)/44.);
+      float glint=gauss((offset.y+span*.19+23.)/63.)*(.42+.64*channel);
+      float pulse=.98+.053*sin(2.094395*uTime-span*.013+curl);
+      vec3 rock=dayColors(vec3(.055,.083,.097),vec3(.091,.192,.28),vec3(.138,.108,.164))+lightMix.w*vec3(.037,.052,.092);
+      vec3 snowTint=dayColors(vec3(.58,.703,.825),vec3(.645,.839,.97),vec3(.92,.655,.568))+lightMix.w*vec3(.22,.33,.53);
+      vec3 source=dayColors(vec3(.782,.944,1.),vec3(.74,.935,1.),vec3(1.,.697,.452))+lightMix.w*vec3(.34,.55,.96);
+      float back=dot(lightMix,vec4(1.,.57,.58,.36));
+      float daylight=lightMix.y+.8*lightMix.z;
+      float facets=.73+.32*facing+.71*ridgeLight+.47*rockRelief;
+      float diffuse=(.08+.28*daylight+.08*channel+.17*spill)*(.52+.56*incline);
+      vec3 col=rock*facets+snowTint*diffuse*ice;
+      col+=source*(.12*channel+.08*east+.08*daylight)*facing;
+      // A broad source lights slopes facing the city. The snow catches
+      // the most light where it collects on exposed facets.
+      vec3 toCity=vec3(${emitter.toArray().map(v=>v.toFixed(5)).join(',')})-ray;
+      float incidence=smoothstep(-.16,.59,dot(N,normalize(toCity)));
+      float attenuation=1./(1.+dot(toCity,toCity)/26896.);
+      float direct=incidence*attenuation;
+      float bounce=glint*(.28+.72*channel);
+      float sunlit=direct*(.4+.6*channel);
+      float snowFace=sat(.59*ice+.22*cover+.36*ridgeLight+.14*wind);
+      col+=source*(sunlit*(.08+.62*snowFace)+bounce*(.32*ice+.17*cut+.09*streak))*pulse;
+      col+=source*(.11*streak+.133*cut)*(.14+.46*channel+.4*direct);
+      col+=source*(.23*fracture+.11*flake)*(.08+.39*channel+.39*bounce+.28*direct);
+      float lightBand=gauss((offset.y+.125*span+18.)/74.);
+      float ripples=wind*(.18+.16*floorLayer)+driftEdge*.19;
+      float driftHeight=offset.y+.000147*span*span+6.*(curl-.5);
+      float bankLight=gauss((driftHeight+13.)/5.)+.59*gauss((driftHeight+38.)/4.);
+      col+=source*floorLayer*bankLight*(.053+.22*wind+.13*channel)*pulse;
+      col+=source*ripples*(.15+.85*lightBand)*(.42+.58*channel);
+      col-=source*.16*floorLayer*lightBand*(1.-wind)*(.37+.63*channel);
+      col+=source*.18*gauss((offset.x-467.)/112.)*gauss((offset.y+172.)/51.);
+      col+=source*back*(.35*spill+.37*flare)*pulse;
+      // Air between ridges separates overlapping planes across their whole
+      // surface, including on the shadowed sides of the basin.
+      float air=smoothstep(68.,232.,d)*(.44+.56*channel);
+      col=mix(col,source*.51,air*.19);
+      float peak=max(col.r,max(col.g,col.b)),over=max(0.,peak-.85);
+      return col*(1.-over*over/((.31+over)*max(.01,peak)));
     }
     float shade=.48*sun+.82*facet+.32*cavity;
     float ledge=smoothstep(.46,.79,fields.b*.66+fields.g*.34);
@@ -220,11 +271,13 @@ const fragment=`
       return mix(edge,color,.14+.86*wet);
     }
     if(xuan){
-      float illumination=.42+.65*light-.45*rock+flakes+.21*wind;
-      vec3 color=mix(vec3(.046,.063,.098),vec3(.132,.195,.306),illumination);
-      vec3 lit=lightMix.x*vec3(.48,.575,.611)+lightMix.y*vec3(.696,.865,.93)+lightMix.z*vec3(.796,.555,.437);
-      vec3 tint=lit*(.41+.51*illumination)+color*lightMix.w;
-      return tint*(1.+1.41*reliefLight)*(.67+.33*smoothstep(3.,16.,-world.z))*(.48+.52*smoothstep(.0,.034,edgeHeight));
+      float exposureToCity=gauss((snowUV.x-758.)/483.)*gauss((snowUV.y-634.)/87.);
+      float ripples=n(vec2(snowUV.x*.0045,(snowUV.y-.065*snowUV.x+14.*wind)*.057));
+      float drift=smoothstep(.25,.73,ripples+.35*(wind-.5)+.34*crust);
+      float diffuse=.10+.24*light-.14*rock+.33*flakes+.38*drift+.24*reliefLight;
+      vec3 tint=dayColors(vec3(.64,.768,.84),vec3(.764,.92,1.),vec3(.88,.636,.527))+lightMix.w*vec3(.185,.264,.418);
+      float glow=1.27*exposureToCity*(.97+.058*sin(uTime*2.094395+wind));
+      return tint*(diffuse+glow+.18*lightMix.y)*(.58+.42*smoothstep(.0,.034,edgeHeight));
     }
     vec3 ice=mix(shadeIce,snowLight,sat(.211+.78*light+flakes));
     vec3 stone=mix(basalt,shadeIce,sat(.043+.43*light+flakes));

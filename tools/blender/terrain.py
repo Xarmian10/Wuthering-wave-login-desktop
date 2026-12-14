@@ -70,7 +70,7 @@ SHELVES = [
 
 
 def surface(layer, u, v, baking=False):
-    _, far, near, _, _, _, profile = LAYERS[layer]
+    profile = LAYERS[layer][-1]
     # Allocate 75% of each strip to 16:9. The returns cover 32:9 plus overscan.
     x = curve(u, [(0,-1400),(.055,-515),(.10,-137),(.125,0),(.875,1280),
                   (.90,1417),(.945,1795),(1,2680)])
@@ -176,6 +176,18 @@ def surface(layer, u, v, baking=False):
             cavity = .46 + .25*slab + .09*vein + .22*wind + .34*cap
         cavity += shelf*(.14*rill-.27*scour) + exposed*(.117*grain-.32*split) + (1-exposed)*(.14*drift+.065*flake)
         return np.clip(np.stack((snow,facet,cavity),axis=-1),0,1)
+    return ridge_geometry(layer,x,y,v,depth,detail)
+
+
+def ridge_geometry(layer,x,y,v,depth,detail):
+    _, far, near, _, ny, _, profile = LAYERS[layer]
+    # Round the surveyed break points over a wider span on soft snow.
+    # Carry the displacement down the shoulder with the baked material.
+    span = [3.,7.,10.,15.][layer]
+    column = x[0]
+    rounding = .25*(curve(column-span,profile)+curve(column+span,profile)-2*curve(column,profile))
+    folds = noise(column/31,layer,81)+.38*noise(column/13,layer,82)
+    y = y + (rounding+[.35,1.5,1.8,2.6][layer]*folds)*(1-smooth(0,.35,v))
     rx, ry = (x-640)/FOCAL, (360-y)/FOCAL
     forward = cos(PITCH) - ry*sin(PITCH)
     up = sin(PITCH) + ry*cos(PITCH)
@@ -184,8 +196,27 @@ def surface(layer, u, v, baking=False):
     distance = far - (far-near)*v**[1.12,1.05,.91,.73][layer]
     distance += (far-near)*.065*noise(x/95, layer, 78)*(1-v)
     distance += detail*far/226 * smooth(0,12,depth)
+    # Approach the apparent crest along its viewing ray. Inverting a
+    # parabolic shoulder gives a horizontal run proportional to sqrt(v).
+    radius = far * [.026,.024,.021,.017][layer] * (1+.31*noise(column/64,layer,79))
+    shoulder_t = np.minimum(v*ny/3,1)
+    distance += radius*(1-np.sqrt(shoulder_t))**2
     ray = distance*roll/width
-    return np.stack((rx*ray,forward*ray,up*ray),axis=-1) + EYE
+    front = np.stack((rx*ray,forward*ray,up*ray),axis=-1) + EYE
+
+    # The silhouette is a tangent point. The physical summit sits farther
+    # away, below that tangent, then rolls over into the lee slope.
+    run = radius*roll[0]
+    slope = up[0]/width[0]
+    rise = .32*(slope-np.minimum(.4*slope,.035))
+    fall = .68+.18*noise(column/43,layer,80)
+    back = []
+    for step, height in [(2.5,-fall),(1.05,rise-.085),(.32,rise)]:
+        shift = step*run/width[0]
+        back.append(front[0] + np.stack((rx[0]*shift,forward[0]*shift,height*run),axis=-1))
+    # Reverse the material strip over the common vertices at the tangent.
+    back_v = np.broadcast_to(np.array([4.,1.5,.4])[:,None]/ny,(3,v.shape[1]))
+    return np.concatenate((back,front)), np.concatenate((back_v,v))
 
 
 def make_mesh(name, xyz, uv):
@@ -203,31 +234,42 @@ def make_mesh(name, xyz, uv):
     return obj
 
 
-def bake_atlas():
+def build_ridges(bake):
     # The 16:9 frame has 6144 horizontal samples. Reserve more rows per
     # projected pixel in the foreground where fine wind ridges are visible.
     # Shared boundary samples give identical
     # slopes on both sides of each 64-scanline batch.
-    pixels = np.empty((HEIGHT,WIDTH,3),dtype=np.uint8)
+    if bake:
+        pixels = np.empty((HEIGHT,WIDTH,3),dtype=np.uint8)
     offset = 0
     for layer,(name,_,_,nx,ny,height,_) in enumerate(LAYERS):
-        print('Baking', name, flush=True)
-        for start in range(0,height,64):
-            u,v = np.meshgrid(np.linspace(0,1,WIDTH),
-                              np.clip((np.arange(start-1,start+65)-PAD)/(height-1-2*PAD),0,1))
-            pixels[offset+start:offset+start+64] = np.rint(surface(layer,u,v,True)[1:-1]*255)
-        u,v = np.meshgrid(np.linspace(0,1,nx+1),np.linspace(0,1,ny+1))
+        if bake:
+            print('Baking', name, flush=True)
+            for start in range(0,height,64):
+                u,v = np.meshgrid(np.linspace(0,1,WIDTH),
+                                  np.clip((np.arange(start-1,start+65)-PAD)/(height-1-2*PAD),0,1))
+                pixels[offset+start:offset+start+64] = np.rint(surface(layer,u,v,True)[1:-1]*255)
+        # One extra sample on the visible shoulder.
+        rows = np.r_[0.,.24,1:ny+1]/ny
+        columns = np.linspace(0,1,nx+1)
+        xyz,v = surface(layer,*np.meshgrid(columns,rows))
+        u = np.broadcast_to(columns,v.shape)
         uv = np.stack(((.5+u*(WIDTH-1))/WIDTH,1-(offset+PAD+.5+v*(height-1-2*PAD))/HEIGHT),axis=-1)
-        obj = make_mesh(name,surface(layer,u,v),uv)
+        obj = make_mesh(name,xyz,uv)
+        stride = nx+1
+        for group, first, stop in [('Lee slope',0,3),('Summit',2,3),('Silhouette',3,4)]:
+            vertices = list(range(first*stride,stop*stride))
+            obj.vertex_groups.new(name=group).add(vertices,1.,'REPLACE')
         obj['tier'] = layer
         obj['crestV'] = (offset+PAD+.5)/HEIGHT
         offset += height
     # These are independent data channels. Keep a full sample per channel
     # instead of Blender's default 2x2 JPEG chroma subsampling.
     path = ASSETS/'relief.jpg'
-    subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24',
-                    '-s',f'{WIDTH}x{HEIGHT}','-i','pipe:0','-frames:v','1',
-                    '-pix_fmt','yuvj444p','-q:v','2',str(path)],input=pixels.tobytes(),check=True)
+    if bake:
+        subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24',
+                        '-s',f'{WIDTH}x{HEIGHT}','-i','pipe:0','-frames:v','1',
+                        '-pix_fmt','yuvj444p','-q:v','2',str(path)],input=pixels.tobytes(),check=True)
     img = bpy.data.images.load(str(path))
     img.colorspace_settings.name = 'Non-Color'
     return img
@@ -312,7 +354,7 @@ camera_setup(scene,ROOT,OUT)
 for area in bpy.context.screen.areas:
     if area.type == 'VIEW_3D':
         area.spaces.active.shading.type = 'MATERIAL'
-atlas = bake_atlas()
+atlas = build_ridges('--mesh-only' not in sys.argv)
 for bank in BANKS:
     make_bank(*bank)
 bpy.ops.export_scene.gltf(filepath=str(ASSETS/'valley.glb'),export_format='GLB',use_selection=True,

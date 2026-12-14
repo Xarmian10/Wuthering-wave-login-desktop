@@ -73,6 +73,39 @@ assert.deepEqual(renderSize(1080,1920,2160),[1080,1920]);
 const terrain=new Scene();
 const model=await new GLTFLoader().parseAsync(fs.readFileSync('src/terrain/valley.glb').buffer,'');
 const shore=mountains(terrain,model.scene,null);
+const ridges=terrain.children.filter(m=>m.userData.tier>=0).sort((a,b)=>a.userData.tier-b.userData.tier);
+assert.equal(ridges.length,4);
+for(const mesh of ridges){
+  assert.equal(mesh.material.transparent,false);
+  assert.equal(mesh.renderOrder,-mesh.userData.tier-1);
+  // Walk the actual indexed edges in each section. The silhouette vertex
+  // connects the front shoulder to a higher summit and a descending back.
+  const {position:p,uv}=mesh.geometry.attributes;
+  const radius=i=>Math.hypot(p.getX(i),-p.getZ(i)-5);
+  const ahead=new Map(),behind=new Map();
+  const indices=mesh.geometry.index.array;
+  for(let i=0;i<indices.length;i+=3){
+    for(let k=0;k<3;k++){
+      const a=indices[i+k],b=indices[i+(k+1)%3];
+      if(uv.getX(a)!==uv.getX(b))continue;
+      const [near,far]=radius(a)<radius(b)?[a,b]:[b,a];
+      ahead.set(far,near);
+      behind.set(near,far);
+    }
+  }
+  let sections=0;
+  for(let i=0;i<p.count;i++){
+    if(Math.abs(uv.getY(i)-mesh.userData.crestV)>1e-6)continue;
+    const front=ahead.get(i),summit=behind.get(i),lee=behind.get(summit),end=behind.get(lee);
+    const y=p.getY(i);
+    assert(p.getY(front)<y && p.getY(summit)>y,mesh.name+' rounded shoulder');
+    assert(p.getY(lee)<p.getY(summit) && p.getY(end)<p.getY(lee),mesh.name+' lee slope');
+    assert((p.getY(summit)-.71)/radius(summit)<(y-.71)/radius(i),'summit below sight line');
+    sections++;
+  }
+  assert(sections>300,mesh.name+' continuous crest');
+  console.log('PASS',mesh.name,sections,'ridge sections');
+}
 const triangles=terrain.children.reduce((sum,m)=>sum+m.geometry.index.count/3,0);
 assert(triangles<=180000,'terrain budget');
 console.log('Terrain triangles per pass',triangles);
