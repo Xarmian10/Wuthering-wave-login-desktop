@@ -1,3 +1,4 @@
+import {projection,streamGLSL} from './projection.js';
 import * as T from 'three';
 import {shader,sequence} from './common.js';
 
@@ -23,35 +24,33 @@ export function firmament(scene) {
     float twinkle=.82+.18*sin(uTime*(.8+2.*h)+phase+id.x*62.+id.y*12.);
     return mix(vec3(.47,.67,1.),vec3(1.,.94,.86),rand(id+2.54))*glow*twinkle*step(h,density);
   }
-  float bands(float d,float v){
-    return .42*n(vec2(d*180.,v))+.33*n(vec2(d*550.,v+17.))+.18*n(vec2(d*1550.,v))+.07*n(vec2(d*3280.,v+34.));
-  }
+  ${projection}
+  ${streamGLSL}
   vec3 rings(vec2 p){
-    float x=p.x;
-    float z=p.y-.302+x*.477+.076*x*x;
-    float d=z/(1.-.49*x);
-    float u=1.6*x-.012*uTime;
-    float b=bands(d,42.);
-    float l=n(vec2(u*6.,d*310.));
-    float width=gauss((d-.014)/.109);
-    float aura=gauss(d/.162)*(.16+.27*n(vec2(5.*x,d*17.)));
-    float fade=smoothstep(.058,.222,p.y)*gauss((x+.024)/.72);
-    vec3 c=vec3(.16,.42,.49)*aura;
-    float gaps=1.-.9*gauss((d-.047)/.006)-.62*gauss((d+.035)/.012)-.96*gauss((d-.085)/.008);
-    float streaks=width*(pow(b,2.4)*1.62+.04+l*.095)*gaps;
-    streaks+=gauss((d-.067)/.012)*(.10+.43*b*b)+gauss((d+.001)/.028)*(.14+.24*b);
-    streaks+=gauss((d+.086)/.007)*.26*b+gauss((d-.103)/.004)*.20*b;
-    float f=gauss((d-.059)/.00125)+gauss((d+.019)/.00078)+gauss((d-.111)/.00068)*.48;
-    streaks+=f*(.10+.15*l);
-    c+=mix(vec3(.45,.55,.72),vec3(.54,.93,.77),smoothstep(-.112,.03,d))*streaks;
-    c+=vec3(.41,.44,.47)*gauss((d+.038)/.048)*gauss(x/.27)*(.62+b);
-    c+=vec3(.12,.22,.21)*width*pow(l,4.);
-    c+=vec3(.20,.26,.31)*gauss(d/.106)*pow(rand(floor(p*1590.)),12.);
-    vec3 scatter=vec3(.081,.122,.117)*gauss((d+.015)/.092)*gauss((x+.05)/.40);
-    scatter*=.59+.92*fBm(vec2(x*13.,d*19.)+uTime*.004);
-    float dust=pow(n(vec2(x*1311.+uTime*3.1,d*1230.)),6.);
-    scatter+=vec3(.36,.34,.39)*dust*gauss((d+.01)/.067);
-    return ((1.-exp(-c*.895))*vec3(1.,1.02,.92)+scatter)*fade;
+    float d=crossStream(p);
+    float x=p.x-800.;
+    float u=x-4.*uTime;
+    float l=n(vec2(u*.014,d*.76));
+    float b=.49*n(vec2(.003*u,d*.39))+.31*n(vec2(7.,d*1.1))+.2*n(vec2(19.,d*2.9));
+    float aura=gauss(d/79.)*(.10+.12*fb(vec2(u/85.,d/28.)));
+    float fade=smoothstep(256.,734.,p.x)*(1.-smoothstep(1003.,1260.,p.x));
+    float detail=.45+.94*b+.33*l;
+    // Separated lanes of ice, shadow gaps and a finer outer strand.
+    float lanes=.57*gauss((d+32.)/5.2)+.18*gauss((d+41.)/2.5);
+    lanes+=.34*gauss((d+22.)/1.1)+.24*gauss((d+17.)/2.7);
+    lanes+=.16*gauss((d+51.)/.9)+.21*gauss((d+36.)/.75);
+    float core=.71*gauss((d+5.)/10.)+.69*gauss((d-11.)/9.);
+    core+=.15*gauss((d-2.)/23.)+.28*gauss((d-23.)/1.4);
+    float outer=.49*gauss((d-53.)/7.)+.18*gauss((d-45.)/1.6)+.11*gauss((d-65.)/2.);
+    vec3 c=vec3(.32,.68,.77)*aura;
+    c+=vec3(.66,.93,.79)*lanes*detail;
+    c+=vec3(.75,.91,.76)*core*(.56+.83*b+.12*l);
+    c+=vec3(.48,.68,.79)*outer*detail;
+    float knots=fb(vec2(u*.04,d*.09));
+    c+=vec3(.36,.38,.42)*gauss((d-16.)/48.)*gauss(x/194.)*(.33+knots);
+    c+=vec3(.19,.27,.25)*gauss(d/45.)*pow(l,4.);
+    float dissolve=.46+.64*fb(vec2(u*.013,d*.115));
+    return (1.-exp(-c*.79))*fade*mix(dissolve,1.,smoothstep(383.,830.,p.x));
   }
   vec3 meteor(vec2 p,float period,float offset,vec2 origin,float speed){
     float t=mod(uTime+offset,period);
@@ -85,8 +84,8 @@ export function firmament(scene) {
     base+=vec3(.07,.08,.105)*pow(gal,2.5)*veil;
     vec3 dots=stars(p+1.,49.,.32,1.)+stars(p,119.,.19,3.)*.52+stars(p+5.,237.,.12,2.)*(.06+gal*.26);
     base+=dots*dot(lightMix,vec4(.12,.07,.07,.23))*smoothstep(.09,.29,p.y);
-    vec3 band=rings(orbit)*(1.09+.13*lightMix.y+.19*lightMix.z);
-    base+=band*(1.-base*.73)*ringLight*vec3(1.54,1.,1.);
+    vec3 band=rings(composition(normalize(ray)))*(1.07+.18*lightMix.z);
+    base+=band*(1.-base*.73)*ringLight*vec3(1.55,1.,.92);
     p.x=orbit.x;
     base+=meteor(p,18.,.55,vec2(.59,.5),.22)+meteor(p,27.,14.,vec2(-.24,.43),.205);
     float haze=exp(-pow(y*7.7,1.45))*(.84+.25*clouds);

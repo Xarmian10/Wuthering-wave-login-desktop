@@ -1,74 +1,96 @@
 import * as T from 'three';
-import { mergeVertices,mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {shader,sequence,rockNoise} from './common.js';
+import {cameraPitch} from './land.js';
+import {focal,stream} from './projection.js';
 
-const rng=sequence(119), V=T.Vector3;
-const spheres=new Map();
-function makeStone(detail,seed){
-  if(!spheres.has(detail)){
-    const g=new T.IcosahedronGeometry(1,detail);
-    g.deleteAttribute('normal');g.deleteAttribute('uv');
-    spheres.set(detail,mergeVertices(g,.0001));
-  }
-  const geo=spheres.get(detail).clone(),p=geo.attributes.position;
-  const r=sequence(seed*319+543);
-  const planes=[];
-  for(let i=0;i<15;i++){
-    const n=new V(r()-.5,r()-.5,r()-.5).normalize();
-    planes.push(n.multiplyScalar(1/(.61+r()*.39)));
-  }
-  const v=new V();
-  for(let i=0;i<p.count;i++){
-    v.fromBufferAttribute(p,i);
-    let extent=Math.max(Math.abs(v.x)*1.13,Math.abs(v.y)*1.19,Math.abs(v.z)*1.12,.88);
-    for(let n of planes) extent=Math.max(extent,n.dot(v));
-    v.multiplyScalar(1/extent);
-    const x=v.x,y=v.y+.31*v.x-.08*v.z,z=v.z;
-    let a=.132,f=1.29,jitter=0;
-    for(let k=0;k<(detail>6?5:2);k++){
-      const n=rockNoise(x*f+seed,y*f*1.07,z*f);
-      jitter+=a*(.48-Math.abs(n))+.32*a*n;
-      f*=2.09;a*=.53;
+// Each fractured plate has its own summit, thickness and broken perimeter.
+// Outline vertices are in clockwise order in the reference camera.
+const plates=[
+  [748,439,31,[709,432,733,423,745,425,762,418,772,427,781,443,773,474,746,467,736,456,715,450]],
+  [796,457,22,[768,467,784,443,802,437,816,441,821,463,813,475,782,470]],
+  [839,422,35,[792,439,809,422,814,406,829,398,836,378,856,383,872,411,866,428,872,445,848,449,837,467,818,462,808,448]],
+  [850,369,15,[845,351,862,355,873,370,868,389,852,388,846,378,842,363]],
+  [801,388,14,[787,396,790,381,796,374,813,379,821,399,802,402]],
+  [870,470,16,[853,482,857,466,867,460,875,452,882,459,880,478,874,486]],
+  [899,425,10,[879,435,885,424,902,418,908,411,914,421,911,433,902,430,886,438]],
+  [818,313,8,[815,302,826,306,831,315,823,317,818,325,814,319]],
+  [712,479,6,[693,475,707,474,719,478,730,476,723,484,708,483]],
+  [837,471,10,[824,467,835,460,847,465,844,479,838,482]],
+  [901,398,5,[897,401,902,391,907,394,905,402,900,405]],
+  [735,501,5,[730,498,735,498,745,504,737,506,731,504]],
+  [686,406,6,[677,398,689,401,690,409,684,413]],
+  [790,364,6,[783,360,795,354,794,370,787,369]],
+  [788,518,6,[779,520,786,514,794,516,797,522]],
+  [862,329,3,[860,329,865,325,865,332,863,333]],
+  [838,327,3,[836,323,840,325,841,329,836,333]]
+];
+
+function shard([cx,cy,height,edge],id){
+  const vertices=[],indices=[];
+  const steps=Math.ceil(1.1*height),count=edge.length/2;
+  for(let i=0;i<count;i++){
+    const j=(i+1)%count;
+    let row=vertices.length/3;
+    for(let k=0;k<=steps;k++){
+      const radius=k/steps;
+      for(let m=0;m<=k;m++){
+        const a=(k-m)/steps,b=m/steps;
+        let x=(edge[2*i]-cx)*a+(edge[2*j]-cx)*b;
+        let y=(edge[2*i+1]-cy)*a+(edge[2*j+1]-cy)*b;
+        let z=height*(1-radius**1.57);
+        let rough=0;
+        for(let f=1;f<=16;f*=2){
+          const n=rockNoise(71*id+(x+.71*y)*f*1.72/height,y*f*1.6/height,z*f/height);
+          rough+=(.46-Math.abs(n)+.27*n)/f**1.28;
+        }
+        vertices.push(x*(1+.067*rough),-y*(1+.067*rough),z+height*.092*rough);
+        if(k===steps)continue;
+        const t=row+m,u=t+k+1;
+        indices.push(t,u+1,u);
+        if(m<k)indices.push(t,t+1,u+1);
+      }
+      row+=k+1;
     }
-    v.multiplyScalar(1+jitter);v.x+=.105*y;
-    p.setXYZ(i,v.x,v.y,v.z);
   }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
 const rockVert=`
   uniform float uTime;
-  attribute float occlusion;
+  attribute float light;
   attribute vec4 orbit;
   varying vec3 vN,vPos,vLocal;
-  varying float vAO;
+  varying float lit;
   void main(){
-    vAO=occlusion;vN=normal;
+    lit=light;vN=normal;
     vec3 p=position;
     vLocal=p;
     if(orbit.w>0.){
       float a=orbit.w+uTime*orbit.z;
-      float c=cos(.115*sin(a)),s=sin(.115*sin(a));
+      float c=cos(.061*sin(a)),s=sin(.061*sin(a));
       mat2 m=mat2(c,s,-s,c);
       p.xy=m*(p.xy-orbit.xy)+orbit.xy;
       vN.xy=m*vN.xy;
-      p+=vec3(.39*cos(a),.39*sin(a)+.11*sin(1.43*a),.16*sin(a*.8));
+      p+=vec3(.86*cos(a),1.46*sin(a)+.31*sin(1.43*a),.26*sin(a*.8));
     }
     vPos=p;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
   }`;
 const rockFrag=`
-  const float sky=1.;
+
   varying vec3 vN,vPos,vLocal;
-  varying float vAO;
+  varying float lit;
   void main(){
-    if(vPos.y<-.01)discard;
+
     vec3 norm=normalize(vN);
-    vec3 view=normalize(cameraPosition-vPos);
+    vec3 view=normalize(-vPos);
     vec3 face=normalize(cross(dFdx(vPos),dFdy(vPos)));
     if(dot(face,norm)<0.)face*=-1.;
     norm=normalize(mix(norm,face,.28));
-    vec3 p=vLocal*mix(2.2,.39,sky);
+    vec3 p=vLocal*.093;
     vec2 uv=vec2(p.x-.68*p.z+.16*p.y,p.y+.44*p.x+.63*p.z);
     float grains=fb(uv*8.6);
     float ridge=texture2D(uMap,uv*.34).a;
@@ -80,78 +102,71 @@ const rockFrag=`
     vec3 a=cross(py,norm),b=cross(norm,px);
     float det=dot(px,a);
     vec3 slope=sign(det)*(dFdx(bump)*a+dFdy(bump)*b);
-    vec3 N=normalize(norm-mix(.007,.049,sky)*slope/max(.0000001,abs(det)));
-    vec3 L=normalize(mix(vec3(-.58,.85,-.28),vec3(-.86,.56,.14),sky));
+    vec3 N=normalize(norm-.029*slope/max(.0000001,abs(det)));
+    vec3 L=normalize(vec3(-.88,.46,-.19));
     float diff=sat(dot(N,L));
     float up=sat(N.y*.62+.4);
-    float spec=pow(sat(dot(normalize(L+view),N)),14.);
     float fres=pow(1.-sat(dot(view,N)),3.);
     float edge=pow(sat(dot(N,normalize(vec3(.71,.81,-.92)))),3.);
     float albedo=.53+coarse*.35+ridge*.21+cracks*.14+grains*.28+dust*.13;
     albedo*=.77+.28*smoothstep(.22,.55,cracks);
-    vec3 col;
-    if(sky>.5){
-      col=vec3(.046,.069,.095)+vec3(.16,.18,.26)*up*.61;
-      col+=vec3(.85,.84,.83)*pow(diff,1.22)*(.67+.53*up);
-      col+=vec3(.21,.36,.38)*edge+vec3(.33,.47,.51)*fres*(.22+.78*diff);
-      col+=vec3(.098,.106,.167)*sat(-N.y);
-      col*=albedo;
-      col+=vec3(.138,.165,.154)*diff*diff;
-      float haze=.63+.16*smoothstep(82.,148.,-vPos.z);
-      col=mix(col*.86+rockAir*.20,mix(rockAir,glow,.37),haze);
-      col+=snowLight*.275*pow(diff,2.);
-    }
+    vec3 col=rockAir*.76+glow*.13+vec3(.047,.031,.064);
+    col*=.83+.24*albedo+.08*up+.15*edge;
+    col+=snowLight*(.67*pow(diff,1.8)*albedo+.21*fres*diff);
+    col=mix(col,snowLight,lit*(.27+.66*diff));
     gl_FragColor=vec4(col,1.);
   }`;
 
-export function stones(scene){
-  // Preserve the deterministic asteroid belt independently of the foreground.
-  for(let i=0;i<315;i++)rng();
-  const air=[
-    [.064,.315,110,.053,.102,.056,-.48],[.008,.268,110,.056,.047,.046,.55],
-    [-.072,.259,101,.061,.04,.043,-.35],[-.116,.281,99,.031,.025,.026,.42],
-    [.137,.227,104,.034,.049,.036,-.25],[-.013,.406,103,.025,.022,.028,.09],
-    [.168,.355,94,.037,.015,.022,.59],[-.18,.343,95,.022,.013,.024,-.38],
-    [-.156,.22,114,.033,.014,.026,-.25],[.083,.398,108,.021,.036,.02,.21],
-    [.033,.328,103,.025,.04,.03,-.52],[.041,.507,108,.017,.024,.016,.31]
-  ];
-  for(let i=0;i<3950;i++){
-    const s=(rng()+rng()-1)*1.03;
-    let d=88+rng()*68;
-    let h=.309-.477*s-.076*s*s+((rng()+rng()+rng())-1.5)*(.09+.075*rng())*(1.-s*.49);
-    let size=.00058+.006*rng()**5;
-    if(i<65)size+=.005*rng();
-    if(h<.105) continue;
-    air.push([s,h,d,size*(.68+rng()),size*(.6+.7*rng()),size,rng()*Math.PI]);
-  }
-  for(let i=0;i<2390;i++)rng();
-  function asteroidBelt(items){
-    const geos=[];
-    for(const [idx,data] of items.entries()){
-      let [x,y,z,rx,ry,rz,rot]=data;
-      const d=z;x*=d;y=-.2+y*d;z=10-d;rx*=d;ry*=d;rz*=d;
-      const detail=idx<3?29:idx<10?12:rx>.65?1:0;
-      const geo=makeStone(detail,idx+910);
-      geo.scale(rx,ry,rz);
-      geo.rotateY((rng()-.5)*.8);
-      geo.rotateZ(rot);
-      geo.translate(x,y,z);
 
-      const pos=geo.attributes.position;
-      const orbit=new Float32Array(pos.count*4),ao=new Float32Array(pos.count);
-      const phase=rng()*6.28+.01, speed=(.09+rng()*.18)*(idx<10?.57:1);
-      for(let j=0;j<pos.count;j++){
-        orbit[j*4]=x;orbit[j*4+1]=y;orbit[j*4+2]=speed;orbit[j*4+3]=phase;ao[j]=1;
-      }
-      geo.setAttribute('orbit',new T.BufferAttribute(orbit,4));
-      geo.setAttribute('occlusion',new T.BufferAttribute(ao,1));
-      geos.push(geo);
+export function stones(scene){
+  const rng=sequence(119);
+  const pos=[],norm=[],orbit=[],light=[],index=[];
+  const small=new T.IcosahedronGeometry(1,0);
+  function add(geo,x,y,d,sx,sy,rot,bright,rate){
+    const first=pos.length/3;
+    const c=Math.cos(rot),s=Math.sin(rot),phase=rng()*6.28+.01;
+    const speed=(.086+rng()*.16)*rate,scale=d/focal;
+    const ox=(x-800)*scale,oy=(450-y)*scale;
+    const a=geo.attributes.position,n=geo.attributes.normal;
+    for(let k=0;k<a.count;k++){
+      const xx=a.getX(k)*sx,yy=a.getY(k)*sy;
+      const z=a.getZ(k)*Math.min(sx,sy);
+      pos.push(ox+(c*xx-s*yy)*scale,oy+(s*xx+c*yy)*scale,-d+z*scale);
+      norm.push(c*n.getX(k)-s*n.getY(k),s*n.getX(k)+c*n.getY(k),n.getZ(k));
+      orbit.push(ox,oy,speed,phase);
+      light.push(bright);
     }
-    const mesh=new T.Mesh(mergeGeometries(geos),shader(rockVert,rockFrag));
-    // Keep debris behind all four ridges, including in the reflected view.
-    mesh.scale.setScalar(3.35);
-    mesh.position.set(0,-.71*2.35,5*2.35);
-    scene.add(mesh);
+    if(geo.index)for(const k of geo.index.array)index.push(first+k);
+    else for(let k=0;k<a.count;k++)index.push(first+k);
   }
-  asteroidBelt(air);
+  plates.forEach((plate,i)=>add(shard(plate,i),plate[0],plate[1],407+rng()*12,1,1,0,i===7?.21:0,i<3?.28:.65));
+  // Clustered ribbons and isolated satellite clouds share the same curved
+  // centerline as the luminous trail behind them.
+  function swarm(count,cx,width,offset,spread,radius,lit){
+    for(let i=0;i<count;i++){
+      const x=cx+width*(rng()+rng()-1);
+      const h=offset+spread*(rng()+rng()+rng()-1.5);
+      const y=stream(x,h);
+      const r=.44+1.12*radius*rng()**4;
+      const shine=lit*(.35+.65*rng());
+      add(small,x,y,355+125*rng(),r*(1+rng()),r*(.68+.54*rng()),-.49+.91*(rng()-.5),shine,1);
+    }
+  }
+  swarm(975,767,251,-4,14,1.65,0);
+  swarm(593,825,193,51,13,1.75,.12);
+  swarm(380,623,255,52,10,1.36,.62);
+  swarm(700,487,226,-2,14,1.49,.89);
+  swarm(172,510,108,-72,16,2.1,.78);
+  swarm(112,718,66,-61,11,2.04,.93);
+  swarm(125,813,100,14,94,2.63,.18);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geometry.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
+  geometry.setAttribute('orbit',new T.Float32BufferAttribute(orbit,4));
+  geometry.setAttribute('light',new T.Float32BufferAttribute(light,1));
+  geometry.setIndex(index);
+  const mesh=new T.Mesh(geometry,shader(rockVert,rockFrag));
+  mesh.position.set(0,.71,-5);
+  mesh.rotation.x=cameraPitch;
+  scene.add(mesh);
 }

@@ -40,6 +40,10 @@ function textures() {
   return tex;
 }
 export const shared={uTime:{value:0},uMap:{value:textures()},uHeight:{value:800}};
+shared.xuan={value:false};
+shared.rina={value:false};
+shared.tide={value:new T.Vector3()};
+shared.uOrbit={value:0};
 shared.wavePower={value:1};
 shared.shoulder={value:.34};
 shared.waveClock={value:new T.Vector4()};
@@ -59,7 +63,11 @@ for(const name of channels)shared[name]={value:new T.Vector3()};
 shared.lightMix={value:new T.Vector4()};
 export const common=`
   uniform vec3 ${channels.join(',')};
+  uniform bool xuan,rina;
   uniform vec4 lightMix;
+  vec3 dayColors(vec3 dawn,vec3 noon,vec3 dusk){
+    return dawn*lightMix.x+noon*lightMix.y+dusk*lightMix.z;
+  }
   uniform float uTime,uHeight;
   uniform sampler2D uMap;
   float sat(float x){return clamp(x,0.,1.);}
