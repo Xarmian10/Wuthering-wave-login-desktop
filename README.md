@@ -1,4 +1,4 @@
-# WuWaLogin
+# Wuthering Wave Login Desktop / 鸣潮登录界面壁纸
 
 ![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![版本](https://img.shields.io/badge/版本-1.4.0-525866?style=flat-square)](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.0/WuwaLogin-win-x64.zip)
 
