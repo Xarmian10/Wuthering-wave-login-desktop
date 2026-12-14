@@ -1,6 +1,23 @@
 import {waveSettings} from './wave.js';
 export const names=['dawn','day','dusk','night'];
 export const labels=['清晨','白天','黄昏','夜晚'];
+export const worlds=['lahai','xuanfang','rinascita'];
+export const posterFor=(world,name)=>world==='lahai'?name:name==='night'?world:world+'-'+name;
+export const posterNames=worlds.flatMap(world=>names.map(name=>posterFor(world,name)));
+export const defaultTide={period:12.4,power:100,style:'combined'};
+export const defaultVortexSpeed=15;
+export const vortexCoreRate=.205; // radians per second at 100%
+// Anchor each speed change to the same point on the paused-aware motion clock.
+export function vortexTime({offset,anchor,speed},elapsedMs){
+  return offset+(elapsedMs-anchor)*speed/100000;
+}
+export function retimeVortex(vortex,speed,elapsedMs){
+  return {speed,anchor:elapsedMs,offset:vortexTime(vortex,elapsedMs)};
+}
+export const tidePhase=(prefs,now)=>{
+  const t=(now-prefs.tideEpoch)/(1000*prefs.tide.period);
+  return t-Math.floor(t);
+};
 export const defaults=['06:35','08:00','17:30','18:05'];
 export function valid(times){
   return Array.isArray(times)&&times.length===4&&times.every((t,i)=>
@@ -41,8 +58,26 @@ const ramps=[
 export const channels=['topSky','midSky','glow','cloud','basalt','shadeIce','snowLight','rimLight','deepWater','ringLight','rockAir'];
 export const palettes=ramps.map(row=>row.split(' ').map(hex=>hex.match(/../g).map(s=>parseInt(s,16)/255)));
 export function settings(input){
+  const vortex=input?.vortex;
   return {mode:[...names,'auto','loop'].includes(input?.mode)?input.mode:'auto',
+    xuanMode:[...names,'auto','loop'].includes(input?.xuanMode)?input.xuanMode:'night',
+    rinaMode:[...names,'auto','loop'].includes(input?.rinaMode)?input.rinaMode:'night',
+    world:worlds.includes(input?.world)?input.world:'lahai',
+    resolution:[1080,1440,2160].includes(input?.resolution)?input.resolution:2160,
+    vortex:{
+      speed:Number.isFinite(vortex?.speed)?Math.min(100,Math.max(0,Math.round(vortex.speed))):defaultVortexSpeed,
+      anchor:Number.isSafeInteger(vortex?.anchor)?vortex.anchor:0,
+      offset:Number.isFinite(vortex?.offset)?vortex.offset:0
+    },
+    tide:{
+      // Older versions saved "distant" even when the user never picked a preset.
+      style:['farOnly','shore'].includes(input?.tide?.style)?input.tide.style:defaultTide.style,
+      period:Number.isFinite(input?.tide?.period)?Math.min(16,Math.max(4,input.tide.period)):defaultTide.period,
+      power:Number.isFinite(input?.tide?.power)?Math.min(150,Math.max(0,input.tide.power)):defaultTide.power
+    },
+    tideEpoch:Number.isSafeInteger(input?.tideEpoch)?input.tideEpoch:Date.now(),
     wave:waveSettings(input?.wave),
+    motionEpoch:Number.isSafeInteger(input?.motionEpoch)?input.motionEpoch:Date.now(),
     waveEpoch:Number.isSafeInteger(input?.waveEpoch)?input.waveEpoch:Date.now(),
     minutes:[1,5,15,30,60,120].includes(input?.minutes)?input.minutes:15,
     epoch:Number.isSafeInteger(input?.epoch)?input.epoch:Date.now(),
