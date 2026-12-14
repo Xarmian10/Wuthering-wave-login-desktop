@@ -6,7 +6,19 @@
 
 [清晨](../previews/xuanfang-dawn.jpg) · [白天](../previews/xuanfang-day.jpg) · [黄昏](../previews/xuanfang-dusk.jpg) · [夜晚](../previews/xuanfang.jpg)
 
-[柱底与建筑群局部对比](../outputs/Xuanfang-pillars.jpg) · [四时段动态对比](../outputs/Xuanfang-pillars.mp4)。两份对比均为左旧右新。柱底用半透明玻璃、内层竖纹、亮边和局部光斑表现透光，较大的底面单独绘制光晕。谷底三排建筑用前景暗部、背光屋顶、雾气和地面反光区分距离。
+[清晨实速演示](../outputs/Xuanfang-dawn.mp4) 固定在清晨，时长 12 秒。[清晨前后对比](../outputs/Xuanfang-dawn-comparison.jpg) 上方为 v1.4.0，下方为新版。[四时段预览](../outputs/Xuanfang.mp4) 将一轮光照压缩至 16 秒，水面和光效保持实时速度。参考的 3.5 实机录像呈青灰色，按现有时段归入清晨。白天、黄昏和夜晚沿用各自的配色。
+
+录像中主柱轮廓稳定，变化集中在城心、雪坡和湖面。柱阵固定在相机投影轴上，玻璃底面依靠纵向光丝、内层亮斑和边角高光表现透光。城心与雪坡约每 3 秒起伏一次。远处三排楼群沿倾斜台地展开。星云和雪纹在着色器中生成，录像只用于观察和取样。
+
+[湖面动态对比](../outputs/Xuanfang-water.mp4) 上方是 v1.4.2，下方是 v1.4.4。两版均固定在清晨，以相同速度播放。
+
+[玄方浅水着色器](../src/xuanWater.js) 用四组方向各异的波模拟湖面起伏，周期分别为 4、3、2.4 和 2 秒，组合波形每 12 秒重复。近岸复用山体岩层贴图，叠加沙纹和岩缝。着色器根据视线、水面法线和估算水深计算折射，水下纹理固定在湖床上。远处的镜像相机提供城市和山体倒影。朝向光源的少数波峰会出现银色亮边，柱底的暖色反光单独绘制。
+
+[山脊局部对比](../outputs/Xuanfang-summits.jpg) 左侧是 v1.4.4，右侧是 v1.4.5。上排是清晨西侧山坡，下排是白天东侧山坡。玄方以城心的发光位置计算入射方向和距离衰减，风积雪沿山肩起伏，向下逐渐顺着谷地展开。三个场景都按深度遮挡前后山坡，半透明过渡仅用于水岸。
+
+玄方直接复用三个场景共用的 Blender 地形。着色器依据地形层次改变风吹积雪的走向，陡坡上的雪纹沿沟壑延伸，靠近谷底逐渐转成横向雪带。城心逆光、湖心反光和近岸湿雪保留在玄方的光照分支中。
+
+历史对比可查看[柱底与建筑群局部对比](../outputs/Xuanfang-pillars.jpg)和[四时段动态对比](../outputs/Xuanfang-pillars.mp4)，均为左旧右新。
 
 [柱体和光束](../src/xuanfang.js) 共用一组投影轴。每根柱子的前后截面以相同向量平移，程序按固定镜头检查 292 根柱体的对应边平行。光照同步作用于星空、柱面、雪谷、湖面和倒影。玄方和拉海洛分别记忆光照模式，共用时段起点和循环时长。
 
@@ -36,14 +48,18 @@
 
 ## Blender 地形
 
-以 1280 × 720 初始画面标记山脊与断面，沿相机射线布置四层网格。分水岭、岩肩、矮脊和雪原各有独立的坡度与深度范围。右壁沟线同时决定几何凹陷和积雪分布。近岸另用两个网格建模，每岸附带 239 个按距离对数采样的水线位置。六个网格共 166,280 个三角形。深度由固定视角估算，适合当前壁纸机位。
+以 1280 × 720 初始画面标记山脊与断面，沿相机射线布置四层网格。分水岭、岩肩、矮脊和雪原各有独立的坡度与深度范围。右壁沟线同时决定几何凹陷和积雪分布。近岸另用两个网格建模，每岸附带 239 个按距离对数采样的水线位置。六个网格共 179,592 个三角形。
+
+[岩肩局部网格](../outputs/Ridge-mesh.png) 用灰蓝、金色、青绿色分别标出迎面坡、山顶和背坡。固定机位看到的山脊是视线与山肩相切的位置。网格越过这条线后继续升高到峰顶，再向后下降一段。前后坡共享顶点和法线。背坡深度按壁纸机位估算，模型保留开放的后缘。
+
+在 Blender 的大纲视图中单选 `Buttress`，在 3D 视图右上角开启「显示叠加层」。将鼠标移到 3D 视图内，按小键盘 `/` 隔离，再按 `Tab` 进入编辑模式。按 `Alt+A` 取消选择，在对象数据属性的顶点组中选中 `Lee slope` 并点击「选择」，按小键盘 `.` 聚焦，再按住鼠标中键旋转观察。`Silhouette` 和 `Summit` 分别标记可见脊线与实际峰顶。其他三层也有相同的顶点组。
 
 - [terrain.py](../tools/blender/terrain.py) 在 Blender 内生成网格和 UV，用 NumPy 按地表函数离线烘焙 [8192 × 2816 主贴图](../src/terrain/relief.jpg)。红色通道表示积雪覆盖，绿色通道表示局部坡面明暗，蓝色通道表示凹凸细节。16∶9 视野占贴图宽度的 75%，约 6144 个横向采样。用 FFmpeg 输出 4∶4∶4 JPEG，保留各通道的空间分辨率。运行时按线性数据读取，三个场景共用相同的素材。
 - [strata.py](../tools/blender/strata.py) 单独烘焙 [2048 × 1024 可平铺细节贴图](../src/terrain/strata.jpg)。三个通道分别存储岩石凹陷与裂纹、断面明暗和风吹积雪。Three.js 用不同尺度和走向采样，按积雪覆盖量分配岩石和雪脊，近岸使用同一张细节贴图。Blender 工程预览主贴图，最终效果以桌面程序为准。
 - [valley.glb](../src/terrain/valley.glb) 包含顶点、法线、UV 和自定义属性。山体的 tier 与 crestV 指定层次和脊线，岸边的 shore 控制浅水过渡，岸边 UV 的 U 分量记录风蚀强度。桌面程序从可执行文件中按需读取 GLB、贴图和后备画面。Blender 只在制作资产时使用。
 - [relief.py](../tools/blender/relief.py) 共用相机和右壁雪沟参数。[wall_study.py](../tools/blender/wall_study.py) 保留单独的 Cycles 积雪遮罩烘焙试样。完整场景的 Blender 水面用于观察水位，最终水面、光照、星环和动态效果由桌面版实时绘制。
 
-用 PowerShell 在项目根目录执行以下命令。本机使用 Blender 5.3.1，烘焙需要 PATH 中的 FFmpeg。启动器可从 PATH 或 Windows 注册表找到 Blender，也可设置环境变量 BLENDER_EXE。重新生成会覆盖同名模型、材质和缓存工程，手工编辑前建议另存工程。
+用 PowerShell 在项目根目录执行以下命令。本机使用 Blender 5.3.1，烘焙需要 PATH 中的 FFmpeg。启动器可从 PATH 或 Windows 注册表找到 Blender，也可设置环境变量 BLENDER_EXE。重新生成会覆盖同名模型、材质和缓存工程，手工编辑前建议另存工程。只改网格且沿用现有图集布局时，可在第一条命令末尾追加 `-ScriptArgs '--mesh-only'` 复用已有的主贴图。
 
 ```powershell
 .\tools\blender\run.ps1 -Script .\tools\blender\terrain.py
@@ -79,7 +95,7 @@ node tools/test.mjs
 
 ## 设置
 
-点击画面或按 S 打开设置。拉海洛默认按深圳时间每天自动播放。起点参考 [深圳 12 月日照表](https://www.timeanddate.com/sun/china/shenzhen?month=12)，使用固定的 UTC+8 时间表，全年相同。每个时间点开始向新时段平滑渐变，持续 20 分钟或本时段时长的一半，取较短值。可调整各时段起点，夜晚跨过午夜。手动切换使用 3 秒平滑插值。循环模式默认每轮 15 分钟，也可选 1、5、30、60 或 120 分钟。清晨、白天、黄昏、夜晚分别占 20%、34%、12%、34%，进入循环时从晨光开始。
+点击画面或按 S 打开设置。拉海洛默认使用「真实日照时间」，按固定的 UTC+8 时间表每天播放，全年相同。每个时间点开始向新时段平滑渐变，持续 20 分钟或本时段时长的一半，取较短值。可调整各时段起点，夜晚跨过午夜。手动切换使用 3 秒平滑插值。循环模式默认每轮 15 分钟，也可选 1、5、30、60 或 120 分钟。清晨、白天、黄昏、夜晚分别占 20%、34%、12%、34%，进入循环时从晨光开始。
 
 | 按键 | 效果 | 自动模式下的渐变起点 |
 | --- | --- | --- |
@@ -97,7 +113,7 @@ node tools/test.mjs
 ## 项目结构
 
 - `desktop` 包含 C# 托盘程序、桌面图层管理、编译脚本和使用说明。
-- `src/main.js` 控制固定机位、渲染、暂停与设置。`src/cycle.js` 管理深圳时间、循环周期和四套色彩。
+- `src/main.js` 控制固定机位、渲染、暂停与设置。`src/cycle.js` 管理真实日照时间、循环周期和四套色彩。
 - `src/wave.js` 定义波浪参数范围、默认值和周期计算。
 - `src/land.js` 将 Blender 地形接入着色器，计算网格波传播路径和浅水过渡。`src/grid.js` 是雪地和水面共用的波浪着色器。`src/canopy.js` 生成顶部倒悬的三角网格。
 - `src/lake.js` 控制湖面的实时反射。`src/sky.js` 和 `src/stone.js` 控制天空、星环与碎石。`src/projection.js` 提供构图坐标和碎星轨道。`src/xuanfang.js` 生成玄方夜空、倒悬方阵和光点。
@@ -130,11 +146,12 @@ node tools/render.mjs 1920 --rinascita --movie --lighting
 ffmpeg -framerate 30 -i .cache/rinascita-frames/%d.jpg -frames:v 480 -an -c:v libx264 -preset fast -crf 15 -pix_fmt yuv420p -movflags +faststart outputs/Rinascita-cycle.mp4
 node tools/render.mjs 1280 --rinascita --shore --movie
 ffmpeg -framerate 30 -i .cache/shore-frames/%d.jpg -frames:v 372 -an -c:v libx264 -preset fast -crf 15 -pix_fmt yuv420p -movflags +faststart outputs/Rinascita-shore.mp4
+node tools/render.mjs 1920 --xuanfang --movie --dawn
+ffmpeg -framerate 30 -i .cache/xuan-dawn-frames/%d.jpg -frames:v 360 -an -c:v libx264 -preset fast -crf 15 -pix_fmt yuv420p -movflags +faststart outputs/Xuanfang-dawn.mp4
 node tools/render.mjs 1920 --xuanfang --movie
-ffmpeg -framerate 30 -i .cache/xuan-frames/%d.jpg -frames:v 480 -an -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p -movflags +faststart outputs/Xuanfang.mp4
+ffmpeg -framerate 30 -i .cache/xuan-frames/%d.jpg -frames:v 480 -an -c:v libx264 -preset fast -crf 15 -pix_fmt yuv420p -movflags +faststart outputs/Xuanfang.mp4
 node tools/render.mjs 1920 --movie
 ffmpeg -framerate 30 -i .cache/frames/%d.jpg -frames:v 480 -an -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p -movflags +faststart outputs/Lahai-Roi.mp4
 ```
 
 Three.js 和 simplex-noise 使用 MIT 许可，见 [LICENSES.txt](../LICENSES.txt)。旧版材质来源见 [原版说明](../archive/original/README.md)。新版桌面程序运行时不读取任何游戏文件。
-

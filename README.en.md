@@ -1,18 +1,18 @@
 # WuWaLogin
 
-![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![Version](https://img.shields.io/badge/version-1.4.0-525866?style=flat-square)](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.0/WuwaLogin-win-x64.zip)
+![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![Version](https://img.shields.io/badge/version-1.4.6-525866?style=flat-square)](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.6/WuwaLogin-win-x64.zip)
 
 [简体中文](./README.md) · **English**
 
 WuWaLogin brings three landscapes inspired by the *Wuthering Waves* login screens to your Windows desktop. Watch the tide roll across Rinascita’s snowy shores, follow the fragments above Lahai-Roi, or see the lights of Xuanfang change at dusk. Each scene renders locally in real time on one or more monitors.
 
-**[Download the portable Windows x64 build](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.0/WuwaLogin-win-x64.zip)** · [Releases](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases) · [Camera demo](#lahai-roi-camera-demo)
+**[Download the portable Windows x64 build](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.6/WuwaLogin-win-x64.zip)** · [Releases](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases) · [Camera demo](#lahai-roi-camera-demo)
 
 [![Rinascita’s vortex and tides](./previews/rinascita.jpg)](./outputs/Rinascita.mp4) | [![Lahai-Roi’s ring above the snowfields](./previews/night.jpg)](./outputs/Lahai-Roi.mp4) | [![Xuanfang’s suspended towers](./previews/xuanfang.jpg)](./outputs/Xuanfang.mp4)
 :---: | :---: | :---:
-[Rinascita](./outputs/Rinascita-lighting.jpg) | [Lahai-Roi](./outputs/comparison.jpg) | [Xuanfang](./outputs/Xuanfang-lighting.jpg)
+[Rinascita](./outputs/Rinascita-lighting.jpg) | [Lahai-Roi](./outputs/Lahai-Roi-lighting.jpg) | [Xuanfang](./outputs/Xuanfang-lighting.jpg)
 
-Select an image to watch a clip or a scene name to compare all four lighting periods.
+Select an image to watch a clip or a scene name to compare all four lighting periods. Xuanfang also has a [12-second dawn clip at normal speed](./outputs/Xuanfang-dawn.mp4) and a [dawn comparison](./outputs/Xuanfang-dawn-comparison.jpg) with the earlier build above the new one.
 
 ## Get started
 
@@ -26,21 +26,37 @@ Select an image to watch a clip or a scene name to compare all four lighting per
 ## Customize your wallpaper
 
 - **Scenes** — Adjust vortex speed, tide period, and wave patterns in Rinascita. Tune the grid crest, brightness, and speed in Lahai-Roi. In Xuanfang, lighting changes across the buildings, sky, and lake together.
-- **Lighting** — Each scene remembers its own fixed period, Shenzhen time schedule, or continuous cycle. The default schedule starts dawn at 06:35, day at 08:00, dusk at 17:30, and night at 18:05 (UTC+8).
+- **Lighting** — Each scene remembers its own fixed period, daily schedule (真实日照时间), or continuous cycle. The default schedule starts dawn at 06:35, day at 08:00, dusk at 17:30, and night at 18:05 (UTC+8).
 - **Displays** — Choose 24, 30, or 60 FPS. The default is 30 FPS. Each display has a rendering cap of 1080p, 1440p, or 4K. All displays (全部屏幕) follows monitors as they connect and disconnect.
 - **Shortcuts** — In the preview, press `S` for settings, `Esc` to close them, and Space to pause or resume. Use `1`–`4` for fixed lighting, `0` for the schedule, and `5` to cycle.
 
-## Resource use and settings
+## Memory and GPU use
 
-Rendering stops on a monitor when ordinary windows cover its entire work area. Other monitors keep playing. Locking Windows or turning off the display suspends drawing across all monitors. Revealing the desktop resumes the scene at the current time. A manual pause stays in effect. Transparent overlays are ignored.
+> [!IMPORTANT]
+> The wallpaper uses system memory and video memory while running. WebView2, terrain meshes, high-resolution textures, and render buffers all contribute. Each monitor renders independently, so 4K and multiple displays increase resource use. On integrated graphics or a system with limited memory, start with **one display at 1080p and 30 FPS**.
 
-WuWaLogin loads assets on demand and releases scene-specific resources when you switch scenes. Visible scenes retain their original textures, real-time reflections, and selected frame rate. Settings live in `%LOCALAPPDATA%\WuwaLogin\WebView2`. Launch at sign-in is off by default. If enabled, turn it off before moving the app and enable it again in the new folder.
+| State | How WuWaLogin manages resources |
+| --- | --- |
+| Visible desktop | Each monitor uses its physical resolution up to the selected pixel budget and frame rate. Lake reflections use a smaller buffer, up to 1280 × 720 at 16∶9. Xuanfang and Lahai-Roi draw only the region sampled by the water. |
+| Covered desktop | Ordinary windows covering a monitor’s entire work area suspend drawing on that monitor. Visible monitors keep playing. Transparent overlays are ignored. Locking Windows, turning off the display, or suspending the system pauses drawing on all monitors. |
+| Returning to the desktop | Playback resumes at the current time. Manual pauses persist. Scene resources remain in memory while drawing is suspended, so the main saving is GPU work. |
+| Loading or switching scenes | The app loads embedded assets on demand. Scenes reuse the terrain and its textures. Switching releases the previous sky geometry and scene materials. The fallback keeps only the stills contributing to the current lighting blend. |
+
+Use fewer monitors or lower the resolution cap to reduce video memory use. Choose 24 FPS to reduce GPU work. The resolution cap scales the canvas and preserves the original terrain textures.
+
+Settings live in `%LOCALAPPDATA%\WuwaLogin\WebView2`. Launch at sign-in is off by default. If enabled, turn it off before moving the app and enable it again in the new folder.
 
 ## Lahai-Roi camera demo
 
 Download [sample/Lahai-Roi.html](./sample/Lahai-Roi.html) and open it offline in Chrome or Edge. Click or press `Enter` to travel through the rocks toward the lake. Press `R` to return to the opening shot. In the close view, scroll to zoom or click the water to make ripples.
 
 This early interactive prototype is optional. The desktop app uses a fixed camera and runs independently.
+
+## Technology stack
+
+- **Blender, Python, and NumPy** generate the mountain and shore meshes, lay out UVs, and bake snow and rock detail into textures offline. The app ships with the exported GLB and textures.
+- **Three.js, WebGL 2, and GLSL** render the lighting cycle, star clouds, suspended glass, snow highlights, and ripples. A mirrored camera captures lake reflections.
+- **C#, .NET Framework 4.8, WinForms, and WebView2** handle desktop integration, the tray, monitors, visibility detection, and launch at sign-in. Node.js and esbuild bundle the frontend.
 
 ## Build from source
 
@@ -57,4 +73,14 @@ The build writes the app to `outputs/WuwaLogin/` and the portable package to `ou
 
 [Rendering notes (Chinese)](./docs/rendering.md) · [Third-party licenses](./LICENSES.txt) · [Report an issue](https://github.com/Xarmian10/Wuthering-wave-login-desktop/issues)
 
-WuWaLogin is an unofficial fan project. It runs independently of the game.
+## Reference material and feedback
+
+Clearer screenshots and recordings, actual 3D models, and modeling references are welcome through [GitHub Issues](https://github.com/Xarmian10/Wuthering-wave-login-desktop/issues). Please share only material you have permission to distribute. Include the scene, game version, lighting period, resolution, and any relevant timestamps. Hide account IDs, nicknames, phone numbers, and other personal details before uploading.
+
+Suggestions about the visuals, performance, and usability are welcome too. For performance reports, please include your GPU, monitor count, resolution cap, and frame rate.
+
+## Attribution
+
+WuWaLogin is an unofficial fan project inspired by the *Wuthering Waves* login scenes from 广州库洛游戏有限公司. I modeled the scenery and created the procedural materials by studying the in-game visuals. The Rinascita sky texture uses an in-game screenshot. See the [rendering notes](./docs/rendering.md) and [licenses](./LICENSES.txt) for historical asset sources and third-party dependencies.
+
+If you believe any material infringes your rights, please [contact the author](https://github.com/Xarmian10/Wuthering-wave-login-desktop/issues) to request its removal.
