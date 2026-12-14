@@ -246,7 +246,28 @@ window.addEventListener('scene-ready',async()=>{
  const city=capture();frame();
  check(!changedPixels(city,capture()),'city pause');
  check(changedPixels(city,colors.at(-1)),'distinct night scenes');
- q('#pause').click();frame();check(changedPixels(city,capture()),'city animation');
+ q('#pause').click();frame();
+ const firstRipple=capture();
+ for(let i=0;i<6;i++)frame();
+ const movingCity=capture();
+ // Sample the open lake at 100 and 700 ms. The 2–4 s waves should
+ // move in every region while keeping short-term shimmer restrained.
+ for(const [label,left,right] of [['west',.30,.42],['centre',.44,.56],['east',.58,.70]]){
+   const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   let moving=0,shortDelta=0,longDelta=0,count=0;
+   for(let y=Math.floor(.06*h);y<.19*h;y+=2){
+     for(let x=Math.floor(left*w);x<right*w;x+=2){
+       const i=4*(y*w+x)+2;
+       const delta=Math.abs(city[i]-movingCity[i]);
+       shortDelta+=Math.abs(city[i]-firstRipple[i]);
+       longDelta+=delta;
+       if(delta>=2)moving++;
+       count++;
+     }
+   }
+   check(moving>count*.04,'Xuanfang lake motion '+label);
+   check(shortDelta<longDelta*.7,'Xuanfang slow ripple '+label);
+ }
  q('#pause').click();frame();
  const orbits=new Map(),locationOf=gl.getUniformLocation.bind(gl);
  gl.getUniformLocation=(program,name)=>{

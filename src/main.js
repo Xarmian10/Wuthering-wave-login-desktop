@@ -422,7 +422,7 @@ async function start(){
     shared.rina.value=isRina();
     camera.rotation.x=isRina()?rinaPitch:cameraPitch;
   }
-  const water=lake(scene,shore);
+  const water=lake(scene,shore,detail);
   function resize(w=innerWidth,h=innerHeight,dpr=devicePixelRatio){
     const [physicalWidth,physicalHeight]=viewport||[w*dpr,h*dpr];
     const [width,height]=renderSize(physicalWidth,physicalHeight,prefs.resolution);
