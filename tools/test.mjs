@@ -3,11 +3,51 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {defaults,names,sample,valid,settings} from '../src/cycle.js';
+import {defaults,sample,valid,settings,tidePhase,vortexTime,retimeVortex} from '../src/cycle.js';
 import {waveFrame,waveSettings,phaseAt,classicWave} from '../src/wave.js';
+import {renderSize} from '../src/displays.js';
 import {Scene} from 'three';
+import {xuanfang,cityTilt} from '../src/xuanfang.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {mountains,cameraPitch,verticalFov} from '../src/land.js';
 
+// Project every prism face into the calibrated image plane. Both
+// pairs of opposite edges must stay parallel across all three facets.
+const cityModel=new Scene();
+xuanfang(cityModel);
+const panels=cityModel.children.find(m=>m.geometry.attributes.info).geometry.attributes.position;
+const xy=i=>[panels.getX(i)/-panels.getZ(i),panels.getY(i)/panels.getZ(i)];
+for(let i=0;i<panels.count;i+=4){
+  const [a,b,c,d]=[i,i+1,i+2,i+3].map(xy);
+  for(const k of [0,1])assert(Math.abs(a[k]+c[k]-b[k]-d[k])<1e-6,'parallel city faces');
+  if(i%12===4){
+    assert(Math.abs(b[1]-a[1]+cityTilt*(b[0]-a[0]))<1e-6,'horizontal axis');
+    assert(Math.abs(c[0]-b[0]-cityTilt*(c[1]-b[1]))<1e-6,'vertical axis');
+  }
+}
+console.log('PASS parallel edges on',panels.count/12,'pillars');
+// A detached pool of light or a reversed terrace order breaks occlusion.
+const cityLayer=attribute=>cityModel.children.find(m=>m.geometry.attributes[attribute]).geometry;
+const faces=cityLayer('info').attributes.info;
+const pane=cityLayer('pane').attributes.pane;
+const emitters=new Set();
+for(let i=0;i<faces.count;i+=12){
+  if(i)assert(faces.getZ(i)<=faces.getZ(i-12),'pillars drawn back to front');
+  if(faces.getW(i)>=19&&faces.getZ(i)<=406)emitters.add(faces.getY(i));
+}
+assert(emitters.size>0);
+for(let i=0;i<pane.count;i+=6)assert(emitters.delete(pane.getX(i)),'halo paired with pillar');
+assert.equal(emitters.size,0);
+const towers=cityLayer('detail').attributes;
+const rows=new Map();
+for(let i=0;i<towers.detail.count;i+=12){
+  const row=towers.detail.getY(i),z=towers.position.getZ(i);
+  if(rows.has(row))assert.equal(rows.get(row),z);
+  rows.set(row,z);
+}
+assert.equal(rows.size,3);
+assert(rows.get(0)<rows.get(1)&&rows.get(1)<rows.get(2),'terraces back to front');
+console.log('PASS',pane.count/6,'emissive halos and',towers.detail.count/12,'buildings on three terraces');
 const wave=waveSettings(),frame=waveFrame(wave);
 assert.equal(waveSettings({speed:NaN}).speed,2.45);
 assert.equal(wave.period,4.76);
@@ -22,8 +62,17 @@ assert.equal(waveSettings({coverage:999}).coverage,55);
 assert.equal(phaseAt({wave,waveEpoch:2000},1000),3.76);
 assert.equal(waveFrame({...wave,coverage:45}).core,frame.core);
 assert.equal(waveFrame({...wave,speed:2}).travel,waveFrame({...wave,speed:1}).travel/2);
+assert.deepEqual(renderSize(3840,2160,2160),[3840,2160]);
+assert.deepEqual(renderSize(2560,1440,2160),[2560,1440]);
+assert.deepEqual(renderSize(3840,2160,1440),[2560,1440]);
+assert.deepEqual(renderSize(2560,1600,1080),[1821,1138]);
+assert.deepEqual(renderSize(1080,1920,2160),[1080,1920]);
 const terrain=new Scene();
-const shore=mountains(terrain);
+const model=await new GLTFLoader().parseAsync(fs.readFileSync('src/terrain/valley.glb').buffer,'');
+const shore=mountains(terrain,model.scene,null);
+const triangles=terrain.children.reduce((sum,m)=>sum+m.geometry.index.count/3,0);
+assert(triangles<=180000,'terrain budget');
+console.log('Terrain triangles per pass',triangles);
 assert.equal(shore.image.width,239);
 assert(shore.image.data.some(x=>x!==0));
 const silhouette=Array(1280).fill(Infinity);
@@ -84,40 +133,70 @@ for(const prefs of [settings(),settings({mode:'loop',minutes:1,epoch:0}),setting
 assert(!valid(['06:00','06:00','18:00','21:00']));
 assert(!valid(['05:00','08:00','17:00','24:00']));
 assert.equal(settings({fps:900,mode:'bad'}).mode,'auto');
+assert.equal(settings({resolution:1234}).resolution,2160);
+assert.equal(settings({world:'unknown'}).world,'lahai');
+assert.equal(settings({world:'xuanfang'}).world,'xuanfang');
+assert.equal(settings({world:'rinascita'}).world,'rinascita');
+assert.deepEqual(settings({tide:{period:-5,power:200}}).tide,{period:4,power:150,style:'combined'});
+assert.deepEqual(settings({tide:{period:8,power:65,style:'distant'}}).tide,{period:8,power:65,style:'combined'});
+for(const style of ['combined','farOnly','shore'])assert.equal(settings({tide:{style}}).tide.style,style);
+const tide=settings({tideEpoch:1250,tide:{period:8}});
+assert.equal(tidePhase(tide,3250),.25);
+assert.equal(tidePhase(tide,11250),.25);
+assert.equal(tidePhase(tide,0),.84375);
+const orbit=settings().vortex;
+assert.equal(orbit.speed,15);
+assert.equal(settings({vortex:{speed:180}}).vortex.speed,100);
+assert.equal(settings({vortex:{speed:-1}}).vortex.speed,0);
+assert.deepEqual(settings({vortex:{speed:'fast',offset:NaN,anchor:null}}).vortex,orbit);
+const elapsed=86400000;
+const held=retimeVortex(orbit,0,elapsed);
+assert.equal(vortexTime(held,elapsed+90000),vortexTime(orbit,elapsed));
+const resumed=retimeVortex(held,7,elapsed+90000);
+const restored=settings(JSON.parse(JSON.stringify({vortex:resumed}))).vortex;
+assert.equal(vortexTime(restored,elapsed+190000),vortexTime(orbit,elapsed)+7);
 const html=fs.readFileSync('index.html','utf8');
 assert(!/(?:src|href)=["']https?:/i.test(html));
-for(const n of names)assert.equal(fs.readFileSync('previews/'+n+'.jpg').toString('base64').length>50000,true);
 const checks=`<script>
 window.onerror=m=>{document.title='error '+m};
 console.error=(...s)=>{document.title='error '+s.join(' ')};
 let tick;
+let now=100;
+const origin=Date.now()-now;
+Date.now=()=>origin+now;
 window.requestAnimationFrame=cb=>{tick=cb;return 1};
 localStorage.removeItem('lahai-ro.v1');
-setTimeout(()=>{
+localStorage.removeItem('lahai-ro.v1.pause');
+window.addEventListener('scene-ready',()=>{
  const q=s=>document.querySelector(s),gl=q('canvas').getContext('webgl2');
  function check(value,msg){if(!value)throw Error(msg)}
  check(q('#fallback').hidden&&tick,'WebGL unavailable');
- let now=100;
  const frame=()=>{now+=100;tick(now)};
- const pixels=new Uint8Array(4*gl.drawingBufferWidth*gl.drawingBufferHeight);
- function hash(){
+ function capture(){
+  const pixels=new Uint8Array(4*gl.drawingBufferWidth*gl.drawingBufferHeight);
   gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-  let h=0;
-  for(let i=0;i<pixels.length;i+=40)h=(Math.imul(h,31)+pixels[i])|0;
-  return h;
+  return pixels;
  }
+ const changedPixels=(a,b)=>a.some((v,i)=>v!==b[i]);
  q('canvas').click();check(q('dialog').open,'settings');
+ const resolution=q('#resolution');
+ for(const height of [1080,1440,2160]){
+   resolution.value=height;
+   resolution.dispatchEvent(new Event('change'));
+   check(JSON.parse(localStorage.getItem('lahai-ro.v1')).resolution===height,'resolution');
+ }
  const colors=[];
  for(const n of ['dawn','day','dusk','night']){
    q('[data-mode='+n+']').click();
    for(let i=0;i<32;i++)frame();
-   colors.push(hash());
+   const current=capture();
+   check(colors.every(prior=>changedPixels(prior,current)),'lighting '+n);
+   colors.push(current);
    check(document.body.dataset.period===n,'switch '+n);
  }
- check(new Set(colors).size===4,'lighting');
- frame();check(hash()!==colors.at(-1),'animation');
- q('#pause').click();frame();const frozen=hash();frame();check(hash()===frozen,'pause');
- q('#pause').click();frame();check(hash()!==frozen,'resume');
+ frame();check(changedPixels(capture(),colors.at(-1)),'animation');
+ q('#pause').click();frame();const frozen=capture();frame();check(!changedPixels(capture(),frozen),'pause');
+ q('#pause').click();frame();check(changedPixels(capture(),frozen),'resume');
  q('[data-mode=loop]').click();check(!q('#duration').hidden,'duration');
  q('#minutes').value='5';q('#minutes').dispatchEvent(new Event('change'));
  check(JSON.parse(localStorage.getItem('lahai-ro.v1')).minutes===5,'loop minutes');
@@ -132,9 +211,9 @@ setTimeout(()=>{
  q('#pause').click();
  function slide(id,v){const el=q('#'+id);el.value=v;el.dispatchEvent(new Event('input'));frame()}
  slide('phase',1.86);
- const narrow=hash();
+ const narrow=capture();
  slide('wave-crest',9);
- check(hash()!==narrow,'paused crest adjustment');
+ check(changedPixels(capture(),narrow),'paused crest adjustment');
  const changed={coverage:38,crest:7,halo:45,power:65,rise:2.1,fall:2.8,speed:3.05,period:13.5};
  for(const [k,v] of Object.entries(changed)){
    slide('wave-'+k,v);
@@ -146,33 +225,199 @@ setTimeout(()=>{
  q('#restoreWave').click();
  check(q('#wave-crest').value==='5'&&time.value==='04:15','wave reset only');
  check(q('#phase').max==='4.76'&&q('#wave-period').value==='4.76','reference period');
+ function selectWorld(name){
+   const el=q('#world');el.value=name;el.dispatchEvent(new Event('change'));frame();
+   check(document.body.dataset.world===name && JSON.parse(localStorage.getItem('lahai-ro.v1')).world===name,'scene '+name);
+ }
+ selectWorld('xuanfang');
+ check(q('#pages').hidden && q('#wavePane').hidden && !q('#lightPane').hidden && !q('#xuanStatus').hidden,'city controls');
+ const lights=[];
+ for(const n of ['dawn','day','dusk','night']){
+   q('[data-mode='+n+']').click();frame();
+   const shot=capture();
+   check(document.body.dataset.period===n && lights.every(prev=>changedPixels(prev,shot)),'city light '+n);
+   lights.push(shot);
+ }
+ const saved=JSON.parse(localStorage.getItem('lahai-ro.v1'));
+ check(saved.xuanMode==='night' && saved.mode==='auto','separate city mode');
+ const city=capture();frame();
+ check(!changedPixels(city,capture()),'city pause');
+ check(changedPixels(city,colors.at(-1)),'distinct night scenes');
+ q('#pause').click();frame();check(changedPixels(city,capture()),'city animation');
+ q('#pause').click();frame();
+ const orbits=new Map(),locationOf=gl.getUniformLocation.bind(gl);
+ gl.getUniformLocation=(program,name)=>{
+   const loc=locationOf(program,name);
+   if(name==='uOrbit')orbits.set(program,loc);
+   return loc;
+ };
+ const rotations=()=>Array.from(orbits,([program,loc])=>gl.getUniform(program,loc));
+ selectWorld('rinascita');
+ check(!q('#pages').hidden && !q('#lightPane').hidden && q('#xuanStatus').hidden,'Rinascita light controls');
+ const rinaLights=[];
+ for(const name of ['dawn','day','dusk','night']){
+   q('[data-mode='+name+']').click();frame();
+   const shot=capture();
+   check(document.body.dataset.period===name && rinaLights.every(prev=>changedPixels(prev,shot)),'Rinascita '+name);
+   rinaLights.push(shot);
+ }
+ // Sample the lower cloud band and the cyan ribbon in the fixed sky
+ // projection. Both remain visible as the orbit and curtains advance.
+ function skyPatch(shot,x,y){
+   const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   const rgb=[0,0,0];
+   let count=0;
+   for(let j=Math.floor((y-.014)*h);j<(y+.014)*h;j++)
+     for(let i=Math.floor(w/2+(x-.021)*h);i<w/2+(x+.021)*h;i++){
+       const k=4*(w*j+i);
+       for(let c=0;c<3;c++)rgb[c]+=shot[k+c];
+       count++;
+     }
+   return rgb.map(v=>v/count);
+ }
+ const [dawn,noon,dusk,night]=rinaLights.map(shot=>skyPatch(shot,.007,.582));
+ check(night[2]>2*night[0] && night[1]<dawn[1] && dawn[1]<noon[1],'blue night and silver dawn');
+ check(dusk[0]>noon[0]+10,'warm evening clouds');
+ for(const shot of rinaLights){
+   const [red,green,blue]=skyPatch(shot,-.086,.512);
+   check(blue>red+35 && blue>green+12,'distinct lower aurora');
+ }
+ q('[data-mode=loop]').click();check(!q('#duration').hidden,'Rinascita loop');
+ q('[data-mode=auto]').click();check(!q('#times').hidden,'Rinascita local time');
+ q('[data-mode=night]').click();frame();
+ check(JSON.parse(localStorage.getItem('lahai-ro.v1')).rinaMode==='night','Rinascita mode saved');
+ q('#waveTab').click();
+ check(!q('#tidePane').hidden && q('#lightPane').hidden,'tide controls');
+ const style=q('#tideStyle');
+ check(style.value==='combined','both tide layers by default');
+ function setStyle(value){
+   style.value=value;style.dispatchEvent(new Event('change'));frame();
+   check(JSON.parse(localStorage.getItem('lahai-ro.v1')).tide.style===value,'persist '+value);
+ }
+ // At this phase both foreground crests and the basin arc are visible.
+ // Compare the same instant against each isolated layer in the framebuffer.
+ slide('tidePhase',15);
+ const combined=capture();
+ function foamPixels(single,left,right,bottom,top){
+   const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   let pixels=0;
+   for(let y=Math.floor(h*bottom);y<h*top;y++)
+     for(let x=Math.max(0,Math.floor(w/2+left*h));x<Math.min(w,w/2+right*h);x++){
+       const green=4*(w*y+x)+1;
+       if(combined[green]>150 && combined[green]-single[green]>40)pixels++;
+     }
+   return pixels;
+ }
+ setStyle('farOnly');
+ const farOnly=capture();
+ const west=foamPixels(farOnly,-.87,-.16,.01,.23),east=foamPixels(farOnly,.28,.87,.09,.25);
+ setStyle('shore');
+ const basin=foamPixels(capture(),-.78,.78,.30,.33);
+ check(west>40 && east>40 && basin>10,'visible foam west/east/basin '+[west,east,basin]);
+ setStyle('combined');
+ check(Math.abs(q('#tidePhase').valueAsNumber-15)<.2,'switch layers in phase');
+ slide('tidePhase',23);
+ const breaker=capture();
+ check(changedPixels(breaker,city),'distinct aurora sky');
+ frame();check(!changedPixels(breaker,capture()),'tide pause');
+ slide('tidePhase',62);
+ const viewport=gl.drawingBufferWidth*4;
+ const waterCut=viewport*Math.floor(gl.drawingBufferHeight*.30);
+ const skyCut=viewport*Math.floor(gl.drawingBufferHeight*.54);
+ const surge=capture();
+ check(changedPixels(surge.subarray(0,waterCut),breaker.subarray(0,waterCut)),'moving front');
+ check(!changedPixels(surge.subarray(skyCut),breaker.subarray(skyCut)),'independent sky');
+ slide('tidePeriod',11.5);
+ check(Math.abs(q('#tidePhase').valueAsNumber-62)<.2,'retain tide phase');
+ slide('tidePower',0);
+ const calm=capture();
+ slide('tidePhase',14);
+ check(!changedPixels(calm,capture()),'combined tide disabled');
+ for(const layer of ['farOnly','shore']){
+   setStyle(layer);
+   const silent=capture();slide('tidePhase',layer==='shore'?14:31);
+   check(!changedPixels(silent,capture()),layer+' disabled');
+ }
+ const tide=JSON.parse(localStorage.getItem('lahai-ro.v1')).tide;
+ check(tide.period===11.5&&tide.power===0,'tide settings persist');
+ const speed=q('#vortexSpeed'),angles=rotations();
+ check(speed.value==='15' && angles.length>=2,'disk and dust speed');
+ slide('vortexSpeed',7);
+ check(JSON.parse(localStorage.getItem('lahai-ro.v1')).vortex.speed===7,'save vortex speed');
+ check(rotations().every((v,i)=>v===angles[i]),'paused speed change holds position');
+ q('#resetVortex').click();frame();
+ check(speed.value==='15' && q('#tidePeriod').value==='11.5','reset speed independently');
+ slide('vortexSpeed',0);
+ q('#resetTide').click();frame();
+ check(speed.value==='0' && q('#vortexHint').textContent.includes('停转'),'reset tide independently');
+ check(q('#tidePeriod').value==='12.4'&&style.value==='combined'&&q('#tidePower').value==='100','restore tide');
+ q('#pause').click();
+ for(let i=0;i<10;i++)frame();
+ check(rotations().every((v,i)=>v===angles[i]) && q('#tidePhase').valueAsNumber>7,'zero holds orbit only');
+ slide('vortexSpeed',7);
+ check(rotations().every((v,i)=>Math.abs(v-angles[i]-.007)<.0001),'resume at seven percent');
+ const aurora=capture(),startAngles=rotations();
+ q('#resetVortex').click();
+ for(let i=0;i<80;i++)frame();
+ check(rotations().every((v,i)=>Math.abs(v-startAngles[i]-1.2)<.0001),'continuous running speed change');
+ // Sample about 14 degrees of inner rotation at the new default. A moving star or a
+ // brightening horizon alone should never satisfy this test.
+ const flowing=capture(),width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
+ let moved=0,area=0;
+ for(let y=Math.floor(.565*height);y<.73*height;y++)
+   for(let x=Math.floor(.5*width-.1*height);x<.5*width+.1*height;x++){
+     const i=4*(width*y+x);
+     if(Math.abs(aurora[i]-flowing[i])+Math.abs(aurora[i+1]-flowing[i+1])+Math.abs(aurora[i+2]-flowing[i+2])>28)moved++;
+     area++;
+   }
+ check(moved>.20*area,'vortex motion '+moved+'/'+area);
+ selectWorld('lahai');
+ check(!q('#pages').hidden && !q('#lightPane').hidden && time.value==='04:15','restore scene');
+ q('#waveTab').click();
  q('#restart').click();frame();
  check(q('#phase').valueAsNumber<.5,'restart');
  q('#close').click();check(!q('dialog').open,'close');
  check(!gl.getError(),'WebGL error');
- document.title='PASS '+colors.join(',');
-},50);
+ document.title='PASS WebGL three worlds, tide and aurora, lighting, animation, pause, controls / vortex '+Math.round(100*moved/area)+'% / foam west,east,basin '+[west,east,basin];
+});
 </script>`;
 fs.mkdirSync('.cache',{recursive:true});
 fs.writeFileSync('.cache/test.html',html.replace('<body>','<body>'+checks));
 const chrome=process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const out=spawnSync(chrome,['--headless','--disable-background-networking','--enable-gpu','--use-angle=d3d11','--user-data-dir='+path.resolve('.cache/test-profile'),'--window-size=980,620','--dump-dom','--virtual-time-budget=4500',pathToFileURL(path.resolve('.cache/test.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:64000000,timeout:60000});
+const out=spawnSync(chrome,['--headless','--disable-background-networking','--enable-gpu','--use-angle=d3d11','--user-data-dir='+path.resolve('.cache/test-profile'),'--window-size=980,620','--dump-dom','--virtual-time-budget=4500',pathToFileURL(path.resolve('.cache/test.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:128000000,timeout:100000});
 const result=out.stdout?.match(/<title>(.*?)<\/title>/s)?.[1];
 console.log(result?.slice(0,500),out.error||'');
 assert(result?.startsWith('PASS '));
 
 // Force the poster path without changing browser or driver settings.
 const fallback=`<script>
+localStorage.removeItem('lahai-ro.v1');
+localStorage.removeItem('lahai-ro.v1.pause');
 HTMLCanvasElement.prototype.getContext=()=>null;
-setTimeout(()=>{
+window.addEventListener('scene-ready',()=>{
   document.querySelector('[data-mode=night]').click();
   setTimeout(()=>{
     const imgs=document.querySelectorAll('.still');
-    if(imgs.length===4 && imgs[3].style.opacity==='1' && !imgs[3].hidden)document.title='PASS fallback';
+    if(imgs.length===12 && imgs[3].style.opacity==='1' && !imgs[3].hidden){
+      const world=document.querySelector('#world');
+      world.value='xuanfang';world.dispatchEvent(new Event('change'));
+      setTimeout(()=>{
+        if(imgs[3].style.opacity==='0' && imgs[7].style.opacity==='1' && !imgs[7].hidden){
+          world.value='rinascita';world.dispatchEvent(new Event('change'));
+          if(!document.querySelector('#vortexSpeed').disabled)throw Error('static speed control');
+          setTimeout(()=>{
+            if(imgs[7].style.opacity==='0' && imgs[11].style.opacity==='1' && !imgs[11].hidden){
+              document.querySelector('[data-mode=day]').click();
+              setTimeout(()=>{if(imgs[9].style.opacity==='1')document.title='PASS fallback'},3400);
+            }
+          },350);
+        }
+      },350);
+    }
   },3400);
-},100);
+});
 </script>`;
 fs.writeFileSync('.cache/stills.html',html.replace('<body>','<body>'+fallback));
-const stills=spawnSync(chrome,['--headless','--disable-background-networking','--user-data-dir='+path.resolve('.cache/stills-profile'),'--dump-dom','--virtual-time-budget=4200',pathToFileURL(path.resolve('.cache/stills.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:64000000,timeout:60000});
+const stills=spawnSync(chrome,['--headless','--disable-background-networking','--user-data-dir='+path.resolve('.cache/stills-profile'),'--dump-dom','--virtual-time-budget=8200',pathToFileURL(path.resolve('.cache/stills.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:128000000,timeout:100000});
 assert(stills.stdout?.includes('<title>PASS fallback</title>'));
 console.log('PASS fallback');
