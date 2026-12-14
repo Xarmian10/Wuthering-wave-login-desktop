@@ -10,6 +10,7 @@ export const terrainWave=`
     return max(aa.x,aa.y);
   }
   vec3 terrainWave(vec3 base,vec3 world,float vPath){
+    if(wavePower==0.)return base;
     vec3 p=world-vec3(0.,.71,-5.);
     float r=length(p*vec3(.86,.64,1.));
     // Evaluate both adjacent crests. Even if waves overlap, the dim

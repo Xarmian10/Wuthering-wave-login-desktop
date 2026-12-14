@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
-[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
 
 internal sealed class Surface : Form {
     internal readonly WebView2 View = new WebView2();
@@ -37,12 +37,16 @@ internal sealed class Surface : Form {
         Controls.Add(View);
     }
     protected override bool ShowWithoutActivation {get{return wallpaper||!ShowInTaskbar;}}
-    internal async Task LoadScene(CoreWebView2Environment env,string query) {
-        string file=Path.Combine(Application.StartupPath,"index.html");
-        if(!File.Exists(file))throw new FileNotFoundException("未找到 index.html，请完整解压软件目录。");
+    bool covered;
+    internal void SetCovered(bool value){
+        if(value==covered)return;
+        Send(value?"{\"covered\":true}":"{\"covered\":false}");
+        covered=value;
+    }
+    internal async Task LoadScene(CoreWebView2Environment env,string query,bool import){
         await View.EnsureCoreWebView2Async(env);
         var core=View.CoreWebView2;
-        var url=new Uri(file).AbsoluteUri+"?"+query;
+        var url=SceneHost.Origin+"?"+query;
         core.Settings.AreDevToolsEnabled=false;
         core.Settings.AreDefaultContextMenusEnabled=false;
         core.Settings.AreBrowserAcceleratorKeysEnabled=false;
@@ -50,6 +54,12 @@ internal sealed class Surface : Form {
         core.Settings.IsStatusBarEnabled=false;
         core.Settings.AreHostObjectsAllowed=false;
         core.NewWindowRequested+=(s,e)=>e.Handled=true;
+        if(import){
+            View.Visible=false;
+            try{await SceneHost.ImportPreferences(core);}
+            finally{View.Visible=true;}
+        }
+        SceneHost.Register(core,env);
         core.NavigationStarting+=(s,e)=>e.Cancel=!String.Equals(e.Uri,url,StringComparison.OrdinalIgnoreCase);
         var loaded=new TaskCompletionSource<bool>();
         core.NavigationCompleted+=(s,e)=>{
@@ -73,6 +83,24 @@ internal sealed class Wallpaper : ApplicationContext {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly System.Windows.Forms.Timer monitor=new System.Windows.Forms.Timer();
     readonly bool testing,preview;
+    readonly System.Windows.Forms.Timer visibilityTimer=new System.Windows.Forms.Timer{Interval=250};
+    DesktopVisibility visibility;
+    bool initialView=true;
+    async Task OpenScene(Surface surface,string query){
+        await surface.LoadScene(env,query,initialView);
+        initialView=false;
+    }
+    void RefreshVisibility(){
+        if(exiting||visibility==null)return;
+        bool sleep=visibility.Asleep;
+        if(editorReady&&editor!=null)editor.SetCovered(sleep);
+        if(walls.Count==0)return;
+        var windows=sleep?null:DesktopVisibility.Windows();
+        foreach(var wall in walls.Values){
+            if(wall.IsDisposed||!wall.IsHandleCreated)continue;
+            wall.SetCovered(sleep||DesktopVisibility.Covered(Screen.FromHandle(wall.Handle).WorkingArea,windows));
+        }
+    }
     Surface editor;
     CoreWebView2Environment env;
     ShellLayer layer;
@@ -131,6 +159,10 @@ internal sealed class Wallpaper : ApplicationContext {
     internal Wallpaper(string[] args) {
         testing=Array.IndexOf(args,"--self-test")>=0;
         preview=Array.IndexOf(args,"--preview")>=0;
+        if(!testing){
+            visibility=new DesktopVisibility(RefreshVisibility);
+            visibilityTimer.Tick+=(s,e)=>RefreshVisibility();
+        }
         monitor.Interval=3000;
         monitor.Tick+=(s,e)=>CheckDisplay();
         var boot=new System.Windows.Forms.Timer{Interval=10};
@@ -209,9 +241,10 @@ internal sealed class Wallpaper : ApplicationContext {
             }
         };
         window.Show();
-        await window.LoadScene(env,"settings=1"+(preview?"&preview=1":""));
+        await OpenScene(window,"settings=1"+(preview?"&preview=1":""));
         if(window!=editor)return;
         editorReady=true;
+        RefreshVisibility();
         Publish();
         if(!testing)monitor.Start();
     }
@@ -271,7 +304,7 @@ internal sealed class Wallpaper : ApplicationContext {
             layer.Attach(surface.Handle,bounds);
             surface.Show();
             layer.Place(surface.Handle,bounds);
-            await surface.LoadScene(env,"desktop=1&width="+bounds.Width+"&height="+bounds.Height);
+            await OpenScene(surface,"desktop=1&width="+bounds.Width+"&height="+bounds.Height);
             return surface;
         }catch{surface.Dispose();throw;}
     }
@@ -306,6 +339,7 @@ internal sealed class Wallpaper : ApplicationContext {
             added.Clear();
             active=target;
             layout=LayoutKey(screens);
+            if(!testing){RefreshVisibility();visibilityTimer.Start();}
             Publish();
         }finally{
             foreach(var surface in added.Values)surface.Dispose();
@@ -330,6 +364,7 @@ internal sealed class Wallpaper : ApplicationContext {
     }
     void StopWall(){
         if(applying&&!exiting)return;
+        visibilityTimer.Stop();
         tray.Visible=false;
         active="";
         foreach(var wall in walls.Values)wall.Dispose();
@@ -348,6 +383,8 @@ internal sealed class Wallpaper : ApplicationContext {
         if(mock!=null)mock.Dispose();
         tray.Dispose();
         monitor.Dispose();
+        visibilityTimer.Dispose();
+        if(visibility!=null)visibility.Dispose();
         ExitThread();
     }
     void Error(Exception ex){
@@ -395,6 +432,42 @@ internal sealed class Wallpaper : ApplicationContext {
                 throw new Exception("Screen "+screen.Id+" expected "+limit+" / "+expected+" got "+surface.Limit+" / "+surface.Pixels+" canvas "+canvas);
         }
     }
+    async Task VerifyVisibility(){
+        var area=new Rectangle(-2560,0,2560,1600);
+        var windows=new List<Rectangle>{new Rectangle(-2560,0,1280,1600),new Rectangle(-1280,0,1280,1599)};
+        if(DesktopVisibility.Covered(area,windows))throw new Exception("One pixel of visible desktop");
+        windows.Add(new Rectangle(-1280,1599,1280,1));
+        if(!DesktopVisibility.Covered(area,windows)||DesktopVisibility.Covered(new Rectangle(0,0,2560,1440),windows))
+            throw new Exception("Independent display occlusion");
+        var first=walls["1"];
+        var second=walls["2"];
+        const string install="window.draws=0;var gl=document.querySelector('canvas').getContext('webgl2');"+
+            "var original=gl.drawElements.bind(gl);gl.drawElements=(...a)=>{draws++;original(...a)}";
+        await first.View.CoreWebView2.ExecuteScriptAsync(install);
+        await second.View.CoreWebView2.ExecuteScriptAsync(install);
+        first.SetCovered(true);
+        await Task.Delay(300);
+        await first.View.CoreWebView2.ExecuteScriptAsync("draws=0");
+        await second.View.CoreWebView2.ExecuteScriptAsync("draws=0");
+        await Task.Delay(650);
+        if(await first.View.CoreWebView2.ExecuteScriptAsync("draws")!="0"||
+           await second.View.CoreWebView2.ExecuteScriptAsync("draws>0")!="true")throw new Exception("Per-screen sleep failed");
+        first.SetCovered(false);
+        await Task.Delay(650);
+        if(await first.View.CoreWebView2.ExecuteScriptAsync("draws>0")!="true")throw new Exception("Resume failed");
+    }
+    async Task VerifyContextRestore(CoreWebView2 core){
+        // The CPU copies of the atlas, detail and vortex have been released.
+        await core.ExecuteScriptAsync("window.lose=gl.getExtension('WEBGL_lose_context');lose.loseContext()");
+        const string fallback="gl.isContextLost()&&document.querySelectorAll('.still').length>0";
+        for(int i=0;i<40&&await core.ExecuteScriptAsync(fallback)!="true";i++)await Task.Delay(100);
+        if(await core.ExecuteScriptAsync(fallback)!="true")throw new Exception("Missing fallback on WebGL context loss");
+        await core.ExecuteScriptAsync("draws=0;lose.restoreContext()");
+        const string live="!gl.isContextLost()&&draws>0&&document.querySelectorAll('.still').length===0";
+        for(int i=0;i<100&&await core.ExecuteScriptAsync(live)!="true";i++)await Task.Delay(100);
+        if(await core.ExecuteScriptAsync(live+"&&gl.getError()===0")!="true")
+            throw new Exception("WebGL texture restore failed");
+    }
     async Task Verify(){
         var ui=editor.View.CoreWebView2;
         if(await ui.ExecuteScriptAsync("document.querySelector('#display').options.length")!="3")
@@ -414,6 +487,7 @@ internal sealed class Wallpaper : ApplicationContext {
         await ExpectBudget(1080);
         await ui.ExecuteScriptAsync("budget.value='2160';budget.dispatchEvent(new Event('change'))");
         await ExpectBudget(2160);
+        await VerifyVisibility();
         var wall=walls["2"];
         var bg=wall.View.CoreWebView2;
         // Topology changes reuse the remaining surface, and add another on reconnect.
@@ -485,6 +559,7 @@ internal sealed class Wallpaper : ApplicationContext {
             if(await surface.View.CoreWebView2.ExecuteScriptAsync(tideSaved)!="true")throw new Exception("Tide settings relay failed");
             if(await surface.View.CoreWebView2.ExecuteScriptAsync(vortexSaved)!="true")throw new Exception("Vortex speed relay failed");
         }
+        await VerifyContextRestore(bg);
         await ui.ExecuteScriptAsync("document.querySelector('#resetTide').click()");
         editor.Close();
         await Settings();
@@ -512,7 +587,7 @@ internal sealed class Wallpaper : ApplicationContext {
         if(await bg.ExecuteScriptAsync("window.testFrames")!="3")throw new Exception("Animation stalled in child window");
         using(var file=File.Create("wall.png"))
             await bg.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
-        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / mock 2 screens / 2560x1600 + 2560x1440 / single, all, disconnect, reconnect / all three scenes / city lighting / tide styles / tide and wave sliders / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
+        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / WebGL context restore / per-screen stop and resume / mock 2 screens / 2560x1600 + 2560x1440 / single, all, disconnect, reconnect / all three scenes / city lighting / tide styles / tide and wave sliders / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
         Quit();
     }
     [STAThread] static void Main(string[] args){
@@ -522,7 +597,7 @@ internal sealed class Wallpaper : ApplicationContext {
         bool single;
         using(var mutex=new Mutex(true,Array.IndexOf(args,"--self-test")>=0?"Local\\WuwaLogin.Test":"Local\\WuwaLogin.Desktop",out single)){
             if(single)Application.Run(new Wallpaper(args));
-            else if(Array.IndexOf(args,"--autostart")<0)MessageBox.Show("软件已在运行，请双击系统托盘中的星环图标。","鸣潮");
+            else if(Array.IndexOf(args,"--autostart")<0)MessageBox.Show("软件已在运行，请双击系统托盘中的「鳴」字图标。","鸣潮");
         }
     }
 }

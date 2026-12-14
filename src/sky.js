@@ -15,6 +15,7 @@ export function firmament(scene) {
     vec2 g=p*scale;
     vec2 id=floor(g);
     float h=rand(id+517.1);
+    if(h>density)return vec3(0.);
     vec2 d=(fract(g)-.18-.64*vec2(rand(id),rand(id+8.41)))/scale;
     float r=length(d),m=pow(rand(id+15.2),6.);
     float pix=max(.00032,.65/uHeight);
@@ -22,7 +23,7 @@ export function firmament(scene) {
     glow+=.14*m*gauss(r/.0036);
     glow+=.23*m*m*(gauss(d.x/.00032)*gauss(d.y/.006)+gauss(d.y/.00027)*gauss(d.x/.004));
     float twinkle=.82+.18*sin(uTime*(.8+2.*h)+phase+id.x*62.+id.y*12.);
-    return mix(vec3(.47,.67,1.),vec3(1.,.94,.86),rand(id+2.54))*glow*twinkle*step(h,density);
+    return mix(vec3(.47,.67,1.),vec3(1.,.94,.86),rand(id+2.54))*glow*twinkle;
   }
   ${projection}
   ${streamGLSL}
@@ -54,6 +55,7 @@ export function firmament(scene) {
   }
   vec3 meteor(vec2 p,float period,float offset,vec2 origin,float speed){
     float t=mod(uTime+offset,period);
+    if(t>=1.7)return vec3(0.);
     vec2 v=p-origin-vec2(-1.,-.51)*speed*t;
     float along=dot(v,vec2(.891,.454));
     float off=dot(v,vec2(-.454,.891));

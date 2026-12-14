@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {spawnSync} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import http from 'node:http';
+import {bundle} from '../build.mjs';
+import {serveScene} from './serve.mjs';
 import assert from 'node:assert/strict';
 import {defaults,sample,valid,settings,tidePhase,vortexTime,retimeVortex} from '../src/cycle.js';
 import {waveFrame,waveSettings,phaseAt,classicWave} from '../src/wave.js';
@@ -155,19 +158,19 @@ assert.equal(vortexTime(held,elapsed+90000),vortexTime(orbit,elapsed));
 const resumed=retimeVortex(held,7,elapsed+90000);
 const restored=settings(JSON.parse(JSON.stringify({vortex:resumed}))).vortex;
 assert.equal(vortexTime(restored,elapsed+190000),vortexTime(orbit,elapsed)+7);
-const html=fs.readFileSync('index.html','utf8');
-assert(!/(?:src|href)=["']https?:/i.test(html));
+const script=await bundle();
 const checks=`<script>
 window.onerror=m=>{document.title='error '+m};
 console.error=(...s)=>{document.title='error '+s.join(' ')};
-let tick;
+let tick,onSchedule;
 let now=100;
 const origin=Date.now()-now;
 Date.now=()=>origin+now;
-window.requestAnimationFrame=cb=>{tick=cb;return 1};
+window.requestAnimationFrame=cb=>{tick=cb;onSchedule?.();return 1};
 localStorage.removeItem('lahai-ro.v1');
 localStorage.removeItem('lahai-ro.v1.pause');
-window.addEventListener('scene-ready',()=>{
+window.onunhandledrejection=e=>{document.title='error '+e.reason};
+window.addEventListener('scene-ready',async()=>{
  const q=s=>document.querySelector(s),gl=q('canvas').getContext('webgl2');
  function check(value,msg){if(!value)throw Error(msg)}
  check(q('#fallback').hidden&&tick,'WebGL unavailable');
@@ -252,7 +255,8 @@ window.addEventListener('scene-ready',()=>{
    return loc;
  };
  const rotations=()=>Array.from(orbits,([program,loc])=>gl.getUniform(program,loc));
- selectWorld('rinascita');
+ const skyLoaded=new Promise(resolve=>{selectWorld('rinascita');onSchedule=resolve;});
+ await skyLoaded;onSchedule=null;frame();
  check(!q('#pages').hidden && !q('#lightPane').hidden && q('#xuanStatus').hidden,'Rinascita light controls');
  const rinaLights=[];
  for(const name of ['dawn','day','dusk','night']){
@@ -381,14 +385,26 @@ window.addEventListener('scene-ready',()=>{
  document.title='PASS WebGL three worlds, tide and aurora, lighting, animation, pause, controls / vortex '+Math.round(100*moved/area)+'% / foam west,east,basin '+[west,east,basin];
 });
 </script>`;
-fs.mkdirSync('.cache',{recursive:true});
-fs.writeFileSync('.cache/test.html',html.replace('<body>','<body>'+checks));
-const chrome=process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const out=spawnSync(chrome,['--headless','--disable-background-networking','--enable-gpu','--use-angle=d3d11','--user-data-dir='+path.resolve('.cache/test-profile'),'--window-size=980,620','--dump-dom','--virtual-time-budget=4500',pathToFileURL(path.resolve('.cache/test.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:128000000,timeout:100000});
-const result=out.stdout?.match(/<title>(.*?)<\/title>/s)?.[1];
-console.log(result?.slice(0,500),out.error||'');
-assert(result?.startsWith('PASS '));
 
+async function run(setup,profile,budget,sample){
+ const chrome=process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe';
+ const server=http.createServer((req,res)=>{
+   if(!sample)return serveScene(req,res,script,setup);
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+   res.end(sample.replace('<script>',()=>setup+'<script>'));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+   const {stdout}=await promisify(execFile)(chrome,['--headless','--disable-background-networking','--enable-gpu',
+    '--use-angle=d3d11','--user-data-dir='+path.resolve('.cache/'+profile),'--window-size=980,620',
+    '--dump-dom','--virtual-time-budget='+budget,'http://127.0.0.1:'+server.address().port+'/'],
+    {encoding:'utf8',windowsHide:true,maxBuffer:6000000,timeout:120000});
+   const title=stdout.match(/<title>(.*?)<\/title>/s)?.[1];
+   console.log(title?.slice(0,500));
+   assert(title?.startsWith('PASS '));
+ }finally{server.close();}
+}
+await run(checks,'test-profile',7000);
 // Force the poster path without changing browser or driver settings.
 const fallback=`<script>
 localStorage.removeItem('lahai-ro.v1');
@@ -397,18 +413,21 @@ HTMLCanvasElement.prototype.getContext=()=>null;
 window.addEventListener('scene-ready',()=>{
   document.querySelector('[data-mode=night]').click();
   setTimeout(()=>{
-    const imgs=document.querySelectorAll('.still');
-    if(imgs.length===12 && imgs[3].style.opacity==='1' && !imgs[3].hidden){
+    const lit=name=>{
+      const imgs=document.querySelectorAll('.still');
+      return imgs.length===1&&imgs[0].src.endsWith('/'+name+'.jpg')&&imgs[0].style.opacity==='1';
+    };
+    if(lit('night')){
       const world=document.querySelector('#world');
       world.value='xuanfang';world.dispatchEvent(new Event('change'));
       setTimeout(()=>{
-        if(imgs[3].style.opacity==='0' && imgs[7].style.opacity==='1' && !imgs[7].hidden){
+        if(lit('xuanfang')){
           world.value='rinascita';world.dispatchEvent(new Event('change'));
           if(!document.querySelector('#vortexSpeed').disabled)throw Error('static speed control');
           setTimeout(()=>{
-            if(imgs[7].style.opacity==='0' && imgs[11].style.opacity==='1' && !imgs[11].hidden){
+            if(lit('rinascita')){
               document.querySelector('[data-mode=day]').click();
-              setTimeout(()=>{if(imgs[9].style.opacity==='1')document.title='PASS fallback'},3400);
+              setTimeout(()=>{if(lit('rinascita-day'))document.title='PASS fallback'},3400);
             }
           },350);
         }
@@ -417,7 +436,41 @@ window.addEventListener('scene-ready',()=>{
   },3400);
 });
 </script>`;
-fs.writeFileSync('.cache/stills.html',html.replace('<body>','<body>'+fallback));
-const stills=spawnSync(chrome,['--headless','--disable-background-networking','--user-data-dir='+path.resolve('.cache/stills-profile'),'--dump-dom','--virtual-time-budget=8200',pathToFileURL(path.resolve('.cache/stills.html')).href],{encoding:'utf8',windowsHide:true,maxBuffer:128000000,timeout:100000});
-assert(stills.stdout?.includes('<title>PASS fallback</title>'));
-console.log('PASS fallback');
+await run(fallback,'stills-profile',8200);
+
+// Drive the original sample, observing the camera projection before and after the rock pass.
+const cameraDemo=fs.readFileSync('sample/Lahai-Roi.html','utf8');
+const check=`<script>
+const locations=new Set(),proto=WebGL2RenderingContext.prototype;
+const get=proto.getUniformLocation,write=proto.uniformMatrix4fv;
+let focal,done=false;
+proto.getUniformLocation=function(p,n){
+ const loc=get.call(this,p,n);
+ if(n==='projectionMatrix')locations.add(loc);
+ return loc;
+};
+proto.uniformMatrix4fv=function(loc,transpose,v){
+ if(locations.has(loc)&&v[11]===-1)focal=v[5];
+ return write.apply(this,arguments);
+};
+window.requestAnimationFrame=cb=>{
+ if(done)return 1;
+ done=true;
+ setTimeout(()=>{
+   try{
+     cb(100);
+     const wide=focal;
+     window.dispatchEvent(new PointerEvent('pointerdown',{button:0,isPrimary:true}));
+     for(let i=1;i<=88;i++)cb(100+50*i);
+     const close=focal;
+     window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyR'}));cb(4600);
+     if(document.querySelector('#fallback').hidden&&Math.abs(wide-close)>.05&&Math.abs(focal-wide)<.01)
+       document.title='PASS camera '+[wide,close,focal].join('/');
+     else document.title='FAIL camera '+[wide,close,focal].join('/');
+   }catch(e){document.title='error '+e;}
+ },0);
+ return 1;
+};
+</script>`;
+await run(check,'sample-profile',5500,cameraDemo);
+

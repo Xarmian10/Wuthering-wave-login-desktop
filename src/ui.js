@@ -1,10 +1,5 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>鸣潮 · 动态壁纸</title>
-<style>
+document.title='鸣潮 · 动态壁纸';
+document.head.insertAdjacentHTML('beforeend',`<style>
 *{box-sizing:border-box}
 body{margin:0;background:#111f39;color:#eeffff;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
 canvas,#fallback,.still{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
@@ -12,7 +7,7 @@ body:not(.awake) canvas{cursor:none}
 button,select,input{font:inherit;color:inherit;background:#aeeaff0a;border:1px solid #a6cde62b;border-radius:8px;cursor:pointer;padding:7px 10px;color-scheme:dark}
 button:hover,select:hover,input:hover{background:#aeeaff1a}
 button:focus-visible{outline:2px solid #96e5ff}
-#settings{position:fixed;right:24px;bottom:24px;opacity:0;transition:opacity .45s;border-radius:50%;width:42px;height:42px;background:#0b1c33a3;display:grid;place-items:center}
+#settings{position:fixed;z-index:5;right:24px;bottom:24px;opacity:0;transition:opacity .45s;border-radius:50%;width:42px;height:42px;background:#0b1c33a3;display:grid;place-items:center}
 .awake #settings,#settings:focus-visible{opacity:1}
 dialog{position:fixed;inset:auto 24px 24px auto;margin:0;padding:0;max-height:calc(100dvh - 48px);width:min(360px,100% - 48px);background:#091729e8;color:inherit;border:1px solid #c5f8ff30;backdrop-filter:blur(20px);border-radius:18px;box-shadow:0 12px 50px #06112460}
 dialog::backdrop{background:transparent}
@@ -158,8 +153,8 @@ select:focus-visible{outline:2px solid #9de6ff;outline-offset:2px}
   #tidePane+footer{padding-top:7px}
 }
 </style>
-</head>
-<body>
+`);
+document.body.innerHTML=`
 <canvas aria-label="动态壁纸。点击画面选择场景，F 全屏，空格暂停。"></canvas>
 <img id="fallback" alt="壁纸预览">
 <button id="settings" title="环境设置 (S)" aria-label="环境设置">
@@ -224,7 +219,4 @@ select:focus-visible{outline:2px solid #9de6ff;outline-offset:2px}
 <button id="apply" hidden>应用到主屏幕</button>
 </section>
 </dialog>
-<script>window.posters=/* POSTERS */;
-/* APP */
-</script>
-</body></html>
+`;

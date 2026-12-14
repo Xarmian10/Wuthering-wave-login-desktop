@@ -1,9 +1,10 @@
-import {build} from 'esbuild';
+import {bundle} from '../build.mjs';
+import {serveScene} from './serve.mjs';
 import fs from 'node:fs';
 import {spawn} from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
-const read=f=>fs.readFileSync(f,'utf8');
+
 const width=Number(process.argv[2]||2560);
 const ultra=process.argv.includes('--ultra');
 const study=process.argv.includes('--study');
@@ -66,15 +67,12 @@ const harness=`
   })().catch(console.error);
   return;
 `;
-const lib=await build({stdin:{contents:read('src/main.js').replace('/* CAPTURE */',harness),resolveDir:path.resolve('src')},
-  loader:{'.glb':'binary','.jpg':'dataurl','.png':'dataurl'},bundle:true,format:'iife',write:false});
-const html=read('src/template.html').replace('/* POSTERS */','{}').replace('/* APP */',()=>
-  `console.error=(...s)=>fetch('/error',{method:'POST',body:s.join(' ')}); window.onerror=m=>console.error(m);`+lib.outputFiles[0].text);
+const script=await bundle(harness);
 const chrome=process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const setup="<script>console.error=(...s)=>fetch('/error',{method:'POST',body:s.join(' ')});window.onerror=m=>console.error(m);</script>";
 let proc;
 const server=http.createServer((req,res)=>{
- if(req.url.split('?')[0]==='/'){res.writeHead(200,{'Content-type':'text/html'});res.end(html);return;}
- if(req.method!=='POST'){res.writeHead(404);res.end();return}
+ if(req.method!=='POST')return serveScene(req,res,script,setup);
  let parts=[];req.on('data',data=>parts.push(data));req.on('end',()=>{
    const all=Buffer.concat(parts);
    if(movie&&/^\/\d+$/.test(req.url)){

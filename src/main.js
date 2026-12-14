@@ -1,3 +1,4 @@
+import './ui.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import valley from './terrain/valley.glb';
@@ -13,7 +14,7 @@ import {canopy} from './canopy.js';
 import {rinascita,rinaPitch,skySource} from './rinascita.js';
 import {xuanfang} from './xuanfang.js';
 import {classicWave,controls,waveSettings,waveFrame,phaseAt} from './wave.js';
-import {names,worlds,posterNames,posterFor,defaultTide,tidePhase,labels,defaults,sample,settings,valid,
+import {names,worlds,posterFor,defaultTide,tidePhase,labels,defaults,sample,settings,valid,
   defaultVortexSpeed,vortexCoreRate,vortexTime,retimeVortex} from './cycle.js';
 
 const $=s=>document.querySelector(s);
@@ -42,6 +43,9 @@ const poster=$('#fallback'),canvas=$('canvas'),panel=$('dialog');
 const times=Array.from(panel.querySelectorAll('input[type=time]'));
 const modes=Array.from(panel.querySelectorAll('[data-mode]'));
 let dirty=true,ready=false,transition=1;
+let covered=false,requestFrame=()=>{},visibilityChanged=()=>{};
+const sleeping=()=>covered||document.hidden;
+document.addEventListener('visibilitychange',()=>visibilityChanged());
 const target=()=>sample({...prefs,mode:lightMode()},frozen||Date.now());
 const weights=target().weights;
 let from=weights.slice(),current;
@@ -50,37 +54,57 @@ function blendLight(){
   const goal=target().weights;
   weights.forEach((_,i)=>weights[i]=from[i]*(1-t)+t*goal[i]);
 }
-// On machines without WebGL, composite the stills with the same lighting
-// weights. Normalize alpha from back to front so the sky never dims to black.
-let stills;
+// Keep only the lit periods in the DOM. A blend uses two images in normal playback.
+let stillTimer,usingStills=false;
+const stills=new Map();
+function clearStills(){
+  clearTimeout(stillTimer);
+  usingStills=false;
+  for(const img of stills.values())img.remove();
+  stills.clear();
+  poster.hidden=true;
+  poster.removeAttribute('src');
+}
 function fallback(){
-  if(!stills){
-    stills=posterNames.map((name,i)=>{
-      const img=i?new Image():poster;
-      img.className='still';
-      img.src=window.posters[name];
-      if(i)$('#settings').before(img);
-      return img;
-    });
-  }
-  for(const image of stills)image.hidden=false;
+  usingStills=true;
+  clearTimeout(stillTimer);
+  if(sleeping())return;
   let last=performance.now();
   function frame(){
-    if(ready){for(const image of stills)image.hidden=true;return;}
+    if(sleeping()||ready)return;
     const now=performance.now();
     if(!paused)transition=Math.min(1,transition+(now-last)/3000);
     last=now;
     blendLight();
     let sum=0;
-    for(let i=0;i<stills.length;i++){
-      const weight=worlds[Math.floor(i/names.length)]===prefs.world?weights[i%names.length]:0;
+    const active=new Set();
+    for(const [i,weight] of weights.entries()){
+      if(weight<=0)continue;
+      const name=posterFor(prefs.world,names[i]);
+      active.add(name);
+      let img=stills.get(name);
+      if(!img){
+        img=new Image();
+        img.className='still';
+        img.src=name+'.jpg';
+        stills.set(name,img);
+        $('#settings').before(img);
+      }
       sum+=weight;
-      stills[i].style.opacity=sum?weight/sum:0;
+      img.style.zIndex=i+1;
+      img.style.opacity=weight/sum;
     }
-    setTimeout(frame,transition<1||lightMode()==='loop'?50:150);
+    for(const [name,img] of stills){
+      if(!active.has(name)){img.remove();stills.delete(name);}
+    }
+    poster.hidden=true;
+    poster.removeAttribute('src');
+    if(!paused&&(transition<1||['auto','loop'].includes(lightMode())))
+      stillTimer=setTimeout(frame,transition<1||lightMode()==='loop'?50:150);
   }
   frame();
 }
+visibilityChanged=()=>{if(usingStills)fallback();};
 function status(){
   const {name}=target();
   const active=posterFor(prefs.world,name);
@@ -88,7 +112,7 @@ function status(){
     current=active;
     document.body.dataset.world=prefs.world;
     document.body.dataset.period=name;
-    if(!ready&&!stills)poster.src=window.posters[current];
+    if(!ready&&!usingStills)poster.src=current+'.jpg';
   }
   $('#xuanStatus').textContent=ready?'倒悬方阵 · 光照时段':'静态预览 · 光照时段';
   const label=labels[names.indexOf(name)];
@@ -257,6 +281,7 @@ function update(blend=false){
     fitPreview();
   }
   $('#pause').textContent=paused?'继续动画':'暂停动画';
+  if(usingStills)fallback();else requestFrame();
 }
 function save(blend=true){
   update(blend);
@@ -275,7 +300,10 @@ function choose(mode){
 }
 if(bridge){
   bridge.addEventListener('message',({data})=>{
-    if(data.displays)monitors.receive(data);
+    if(typeof data.covered==='boolean'){
+      covered=data.covered;
+      visibilityChanged();
+    }else if(data.displays)monitors.receive(data);
     else if(data.viewport){viewport=data.viewport;layout();}
     else if(data==='active')$('#apply').textContent='已应用 · 收起至托盘';
     else if(data==='inactive')$('#apply').textContent='应用到主屏幕';
@@ -337,22 +365,25 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
 });
 update();
-setInterval(status,1000);
+if(!desktop)setInterval(()=>{if(!sleeping()&&!paused)status();},1000);
 async function start(){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false});
-  const loader=new T.TextureLoader();
-  const [gltf,atlas,detail,skyMap]=await Promise.all([
-    new GLTFLoader().parseAsync(valley.buffer,''),
-    loader.loadAsync(relief),
-    loader.loadAsync(strata),
-    loader.loadAsync(skySource)
+  const images=new T.ImageLoader();
+  async function texture(url,tex=new T.Texture()){
+    tex.image=await images.loadAsync(url);
+    tex.flipY=false;
+    // WebGL owns the mip chain once uploaded. Decode again on context restore.
+    tex.onUpdate=map=>{map.image=null;};
+    tex.needsUpdate=true;
+    return tex;
+  }
+  const [gltf,atlas,detail]=await Promise.all([
+    new GLTFLoader().loadAsync(valley),texture(relief),texture(strata)
   ]);
   for(const image of [atlas,detail]){
-    image.flipY=false;
     image.colorSpace=T.NoColorSpace;
     image.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   }
-  skyMap.flipY=false;
   detail.wrapS=detail.wrapT=T.RepeatWrapping;
   const camera=new T.PerspectiveCamera(verticalFov,1,.045,680);
   camera.layers.enable(2);
@@ -361,17 +392,32 @@ async function start(){
   camera.updateMatrixWorld();
   const scene=new T.Scene();
   const shore=mountains(scene,gltf.scene,atlas,detail);
-  const skies=new Map();
+  let sky,skyMap,pendingSky;
+  async function prepareSky(){
+    if(!isRina()||skyMap)return;
+    if(!pendingSky)pendingSky=texture(skySource).finally(()=>{pendingSky=null;});
+    const map=await pendingSky;
+    if(isRina())skyMap=map;
+    else map.dispose();
+  }
   function showWorld(){
-    if(!skies.has(prefs.world)){
-      const sky=new T.Group();
-      if(isRina())rinascita(sky,skyMap);
-      else if(isXuan())xuanfang(sky);
-      else {firmament(sky);stones(sky);canopy(sky);motes(sky);}
-      skies.set(prefs.world,sky);
-      scene.add(sky);
+    if(sky?.name===prefs.world)return;
+    if(sky){
+      scene.remove(sky);
+      sky.traverse(obj=>{
+        if(!obj.material)return;
+        obj.geometry.dispose();
+        obj.material.uniforms.skyline?.value.dispose();
+        obj.material.dispose();
+      });
     }
-    for(const [id,sky] of skies)sky.visible=id===prefs.world;
+    if(!isRina()){skyMap?.dispose();skyMap=null;}
+    sky=new T.Group();
+    sky.name=prefs.world;
+    if(isRina())rinascita(sky,skyMap);
+    else if(isXuan())xuanfang(sky);
+    else {firmament(sky);stones(sky);canopy(sky);motes(sky);}
+    scene.add(sky);
     shared.xuan.value=isXuan();
     shared.rina.value=isRina();
     camera.rotation.x=isRina()?rinaPitch:cameraPitch;
@@ -380,13 +426,13 @@ async function start(){
   function resize(w=innerWidth,h=innerHeight,dpr=devicePixelRatio){
     const [physicalWidth,physicalHeight]=viewport||[w*dpr,h*dpr];
     const [width,height]=renderSize(physicalWidth,physicalHeight,prefs.resolution);
-    renderer.setSize(width,height,false);
+    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     if(desktop)bridge?.postMessage({pixels:width+' × '+height,limit:prefs.resolution});
     shared.uHeight.value=height;
     water.resize(width,height);
     camera.aspect=physicalWidth/physicalHeight;
     camera.fov=verticalFov+10*T.MathUtils.clamp((1.5-camera.aspect)/1.07,0,1);
-    camera.updateProjectionMatrix();dirty=true;
+    camera.updateProjectionMatrix();dirty=true;requestFrame();
   }
   layout=resize;
   resize();
@@ -412,24 +458,64 @@ async function start(){
     renderer.render(scene,camera);
     dirty=false;
   }
-  let last=0,next=0;
+  let last=0,next=0,scheduled=0,since=0;
+  requestFrame=()=>{
+    if(ready&&!scheduled&&!sleeping()&&(!paused||dirty))scheduled=requestAnimationFrame(loop);
+  };
   function loop(now){
-    requestAnimationFrame(loop);
-    if(!ready||document.hidden||(!dirty&&(paused||now<next-1)))return;
-    const dt=last?Math.min(.1,(now-last)/1000):0;
-    last=now;
-    const step=1000/prefs.fps;
-    next=next>now-step?next+step:now+step;
-    if(!paused)shared.uTime.value+=dt;
-    if(!paused)transition=Math.min(1,transition+dt/3);
-    draw();
+    scheduled=0;
+    if(!ready||sleeping())return;
+    if(isRina()&&!skyMap){
+      if(!pendingSky)prepareSky().then(()=>{dirty=true;requestFrame();}).catch(failed);
+      return;
+    }
+    if(dirty||(!paused&&now>=next-1)){
+      const dt=last?Math.min(.1,(now-last)/1000):0;
+      last=now;
+      const step=1000/prefs.fps;
+      next=next>now-step&&next<=now+1?next+step:now+step;
+      if(!paused){
+        shared.uTime.value+=dt;
+        transition=Math.min(1,transition+dt/3);
+      }
+      draw();
+    }
+    requestFrame();
   }
-  document.addEventListener('visibilitychange',()=>{last=next=0;if(!document.hidden){update();dirty=true;}});
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;fallback()});
-  canvas.addEventListener('webglcontextrestored',()=>{draw();poster.hidden=true;ready=true});
-  draw();poster.hidden=true;ready=true;
+  visibilityChanged=()=>{
+    if(sleeping()){
+      if(!since)since=performance.now();
+      if(scheduled)cancelAnimationFrame(scheduled);
+      scheduled=0;
+      clearTimeout(stillTimer);
+      return;
+    }
+    if(since&&!paused)transition=Math.min(1,transition+(performance.now()-since)/3000);
+    last=next=since=0;
+    dirty=true;
+    if(usingStills)fallback();else requestFrame();
+  };
+  function failed(e){
+    console.error(e);ready=false;fallback();
+  }
+  let generation=0;
+  canvas.addEventListener('webglcontextlost',e=>{
+    e.preventDefault();generation++;ready=false;fallback();
+  });
+  canvas.addEventListener('webglcontextrestored',async()=>{
+    const id=generation;
+    try{
+      await Promise.all([texture(relief,atlas),texture(strata,detail),
+        skyMap?texture(skySource,skyMap):prepareSky()]);
+      if(generation!==id)return;
+      ready=dirty=true;
+      clearStills();requestFrame();
+    }catch(e){failed(e);}
+  });
+  await prepareSky();
+  draw();clearStills();ready=true;
   /* CAPTURE */
-  requestAnimationFrame(loop);
+  requestFrame();
 }
 start().catch(e=>{console.error(e);fallback()}).then(()=>{
   status();

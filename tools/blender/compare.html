@@ -31,7 +31,7 @@ section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px
 section p{font-size:15px;margin-top:5px}
 #missing{position:absolute;inset:44% 0 auto;background:#0a1a2c;text-align:center}
 </style>
-<header><h1>鸣潮 · 三版场景对照</h1><a id="play" href="../../index.html?world=lahai&mode=day">播放新版动态壁纸 ↗</a></header>
+<header><h1>鸣潮 · 三版场景对照</h1><a id="play" href="../../outputs/Lahai-Roi.mp4">观看动态预览 ↗</a></header>
 <nav>
 <label>观察区域　<select id="region">
 <option value="all">完整画面</option>
@@ -91,7 +91,7 @@ function display(){
   byId('missing').hidden=true;
   const src={frame:'camera/frame-1',water:'xuanfang-water',rinascita:'rinascita-sky'}[target]||'lahai-ro/'+target;
   const current={frame:'day',water:'xuanfang'}[target]||target;
-  byId('play').href='../../index.html?world='+(city?'xuanfang&mode=night':rina?current:'lahai&mode='+current);
+  byId('play').href='../../outputs/'+(city?'Xuanfang':rina?'Rinascita':'Lahai-Roi')+'.mp4';
   const baseline=quiet?'.cache/fine/quiet/':'.cache/fine/before/';
   const before=byId('before');
   before.onerror=()=>{

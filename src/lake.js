@@ -131,6 +131,11 @@ export function lake(scene,shore){
       if(rina&&!tidal){
         tidal=tideMesh(mat.uniforms);
         scene.add(tidal);
+      }else if(!rina&&tidal){
+        scene.remove(tidal);
+        tidal.geometry.dispose();
+        tidal.material.dispose();
+        tidal=null;
       }
       camera.getWorldDirection(forward);
       eye.copy(camera.position);eye.y*=-1;
