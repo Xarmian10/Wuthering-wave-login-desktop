@@ -1,5 +1,6 @@
 node_modules/
 .cache/
+tools/blender/__pycache__/
 archive/experiments/movie/
 archive/experiments/*.png
 archive/experiments/*.html
@@ -10,4 +11,13 @@ archive/experiments/*/
 !archive/experiments/src/
 !archive/experiments/v1/
 references/private/
+# Local captures with sign-in overlays, video player UI or export timestamps.
+references/camera/frame-[123].png
+references/camera/open.png
+references/lahai-ro/dawn.png
+references/lahai-ro/day.png
+references/*_[0-9]*_[0-9]*.png
 outputs/WuwaLogin/
+outputs/WuwaLogin-Scenes/
+outputs/WuwaLogin-Multi/
+outputs/WuwaLogin-[0-9]*/
