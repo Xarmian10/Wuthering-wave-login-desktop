@@ -15,10 +15,15 @@ section{padding:22px}
 header,footer,.row{display:flex;align-items:center;justify-content:space-between}
 h1{font-size:20px;letter-spacing:3px;font-weight:500;margin:0}
 #world{background:transparent;border:0;padding:2px 6px 2px 0;color:#e4faff;font-size:17px;font-weight:500}
+#scenePicker{display:flex;align-items:center;gap:12px}
+#worldCycle{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;font-size:12px;line-height:18px;white-space:nowrap}
+#worldCycle[aria-pressed=false]{color:#afd0df}
+#worldCycle[aria-pressed=true]{color:#09283b;background:#a9eaff;border-color:#a9eaff}
+#worldCycle[aria-pressed=true]:hover{background:#d4f7ff}
 small{font-size:10px;letter-spacing:3px;color:#93ccde}
 #close{background:none;border:none;font-size:23px;padding:2px 6px}
 nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:20px 0 12px}
-[data-mode=auto],[data-mode=loop]{grid-column:span 2}
+[data-mode=auto],[data-mode=loop],[data-mode=firstLight],[data-mode=afterglow]{grid-column:span 2}
 #duration,#status{margin:12px 0}
 #status{font-size:12px;color:#99c9dc;letter-spacing:1px}
 #display{max-width:76%;padding:5px 7px;font-size:13px}
@@ -162,8 +167,13 @@ document.body.innerHTML=`
 </button>
 <dialog aria-labelledby="name">
 <section>
-<header><div><small id="name">壁纸场景</small><br>
-<select id="world" aria-label="壁纸场景"><option value="rinascita">黎娜西塔 · 2.0 – 2.8</option><option value="lahai" selected>拉海洛 · 3.0 – 3.4</option><option value="xuanfang">玄方 · 3.5 – 3.8</option></select>
+<header><div><small id="name">壁纸场景</small>
+<div id="scenePicker">
+<select id="world" aria-label="壁纸场景"><option value="rinascita">黎娜西塔</option><option value="lahai" selected>拉海洛</option><option value="xuanfang">玄方</option></select>
+<button id="worldCycle" type="button" aria-pressed="false">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V9a4 4 0 0 1 4-4h13m-4-4 4 4-4 4M21 13v2a4 4 0 0 1-4 4H4m4 4-4-4 4-4"/></svg>每日轮换
+</button>
+</div>
 </div><button id="close" aria-label="关闭">×</button></header>
 <p id="xuanStatus" hidden></p>
 <div id="pages" role="tablist" aria-label="环境设置">
@@ -173,6 +183,8 @@ document.body.innerHTML=`
 <div id="lightPane" role="tabpanel" aria-labelledby="lightTab">
 <nav aria-label="时段">
 <button data-mode="dawn">清晨</button><button data-mode="day">白天</button><button data-mode="dusk">黄昏</button><button data-mode="night">夜晚</button>
+<button data-mode="firstLight" title="夜晚过渡到清晨的光照" hidden>破晓</button>
+<button data-mode="afterglow" title="黄昏过渡到夜晚的光照" hidden>暮蓝</button>
 <button data-mode="auto">真实日照时间</button>
 <button data-mode="loop">循环播放</button>
 </nav>

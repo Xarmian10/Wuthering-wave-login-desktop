@@ -1,5 +1,4 @@
-// A single outgoing pulse on the actual bank and mountain triangles. Both
-// camera passes sample the same world coordinates, including mesh scale.
+// A single outgoing pulse on the exposed bank and mountain triangles.
 export const terrainWave=`
   uniform vec4 waveClock, waveBand;
   uniform float shoulder,wavePower;
@@ -32,7 +31,7 @@ export const terrainWave=`
     line=mix(gridLines(uv*8.,footprint*8.),line,smoothstep(5.,11.,r));
     float brightness=mix(.88,1.,smoothstep(3.,38.,r))*(1.-.30*lightMix.z);
     vec3 light=mix(rimLight,vec3(.70,1.,.98),.35);
-    float intensity=wave*brightness*wavePower;
+    float intensity=wave*brightness*wavePower*smoothstep(.004,.026,world.y);
     vec3 tint=base+light*intensity*(.10+.085*core)*(1.-base*.72);
     return tint+intensity*line*light*(.375-.205*sat(base.g));
   }`;

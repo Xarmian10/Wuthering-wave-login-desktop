@@ -1,4 +1,4 @@
-"""Build the six terrain meshes and bake the fixed-view material atlas in Blender."""
+"""Build the four ridges, connected basin and fixed-view material atlas in Blender."""
 from math import cos, sin
 from pathlib import Path
 import sys
@@ -275,16 +275,43 @@ def build_ridges(bake):
     return img
 
 BANKS = [
-    ('West',-1,[(1,2.1),(2,2.85),(2.5,3.04),(3,2.84),(4,2.27),(5,2.02),(6,1.98),
-                (6.8,2.23),(7.8,3.98),(10,7.23),(13,10.18),(18,10.88),(34,11.8),(60,8)]),
+    ('West',-1,[(1,2.1),(2,2.85),(2.46,3.04),(2.62,2.99),(2.73,2.8),(2.95,2.49),
+                (3.25,2.4),(3.46,2.31),(3.61,2.14),(4.16,2.02),(4.38,1.96),
+                (4.58,1.94),(4.94,1.86),(5.57,1.79),(5.97,1.84),(6.4,2.06),
+                (6.88,2.53),(7.8,4.06),(10,6.72),(13,9.86),(18,10.88),(34,11.8),(60,8)]),
     ('East',1,[(1,2.5),(1.94,3.08),(2.38,3.04),(2.87,2.90),(3.3,3.26),(4,4.76),
                (5,6.42),(6,9.5),(9,16),(15,21),(26,22),(60,25)])
 ]
 
 
-def make_bank(name,side,knots):
-    # The same log-spaced curve drives lake.js and the inundated edge.
-    d = 60**np.linspace(1,0,239)
+def west_shelf(w,d,bend,rock):
+    # A short, steep ice face separates two snow terraces. Its toe
+    # curves back towards the left, while the crest rolls down to the spit.
+    along = d-5.64-.15*(w-6)+.064*bend+.043*rock
+    end = smooth(4.69,5.91,w)
+    toe = .029+.103*smooth(6.65,8.12,w)
+    step = smooth(-.14,.41,along)
+    lift = .186+.027*smooth(5.85,7.17,w)-.067*smooth(7.36,8.82,w)
+    cap = end*(toe+lift*step)*np.exp(-(np.maximum(0,along-.47)/1.52)**2)
+    fore = .023+.013*noise(w*.8,d*1.25,37)+.006*rock
+    low = d-4.89+.17*bend
+    high = d-8.57-.13*(w-7)
+    spur = np.exp(-((w-3.64)/1.26)**2-(low/.61)**2)
+    rear = np.exp(-(high/.94)**2)*smooth(5.9,8.18,w)
+    shoulder = .23+.405*smooth(8.3,13.45,w)
+    height = fore+cap+.064*spur+shoulder*rear+.012*bend
+    # Keep exposed ice distinct from the softer drift on the lower spur.
+    face = smooth(-.46,.16,along)*(1-smooth(.19,.47,along))
+    # Powder collects on top. The bare parts lie towards the camera,
+    # where the slopes below each rounded crest are visible at grazing angles.
+    low_cut = np.exp(-((w-3.45)/.99)**2-((low+.17)/.42)**2)
+    high_cut = np.exp(-((w-7.64)/2.03)**2-((high+.44)/.41)**2)
+    scour = end*face*.98+.655*low_cut+.75*high_cut+.14*rock
+    terrace = smooth(9.6,12,d)
+    return height*(1-terrace)+terrace*(.026*bend+.012*rock),scour
+
+
+def bank_section(d,side,knots):
     z,r = np.array(knots).T
     tangent = np.gradient(r)/np.gradient(z)
     i = np.clip(np.searchsorted(z,d)-1,0,len(z)-2)
@@ -293,25 +320,112 @@ def make_bank(name,side,knots):
     edge = r[i] + (r[i+1]-r[i])*smooth(0,1,t)
     edge += span*t*(1-t)*((1-t)*tangent[i]-t*tangent[i+1])
     edge += .05*noise(d*2,side,12)+.023*noise(d*5.7,side,13)
-    u,d = np.meshgrid(np.linspace(0,1,72),d)
+    # Preserve the dense near-shore samples. Use the outer plain's remaining
+    # vertex budget for the submerged slopes shared by all three worlds.
+    u = np.r_[0:41, np.linspace(40,71,19)[1:]] / 71
     west = side < 0
-    reach = (1-u if west else u)**1.62 * (8+d) - .095
+    u,d = np.meshgrid(u[::-1] if west else u,d)
+    reach = u**1.62 * (8+d) - .095
     x = side*(edge[:,None]+reach)
+    if west:
+        # The inlets taper out across the lip before reaching the drifts.
+        # Preserve increasing cross-shore distance and a single wet edge.
+        for depth,width,cut in [(2.68,.089,.168),(3.54,.114,.157),(4.59,.158,.109)]:
+            x -= cut*np.exp(-((d-depth)/width)**2)*(1-smooth(.17,.91,reach))
     bend = noise(.61*x,.8*d,64)
-    delta = d-(5.31 if west else 2.67)-.105*np.abs(x)+.16*bend
-    drift = np.exp(-(delta/(.76 if west else .38))**2)
-    bowl = np.exp(-((delta+1.93)/.88)**2)
     rock = noise(x*1.6,d*2.7,19)
     lip = smooth(-.04,.45,reach)
-    rise = smooth(.02,3.45 if west else 1.55,reach)
-    high = (.272 if west else .124)*drift+.04*bowl+.026*bend+.012*rock
+    if west:
+        high,scour = west_shelf(-x,d,bend,rock)
+        rise = smooth(.02,1.56+1.89*smooth(9.6,12,d),reach)
+    else:
+        delta = d-2.67-.105*x+.16*bend
+        drift = np.exp(-(delta/.38)**2)
+        bowl = np.exp(-((delta+1.93)/.88)**2)
+        rise = smooth(.02,1.55,reach)
+        high = .124*drift+.04*bowl+.026*bend+.012*rock
+        scour = .84*drift+.17*rock
     h = .007*reach+.0045*noise(x*2.2,d*3.1,14)+.003*noise(x*7,d*9,15)
     h += lip*(rise*high+.036+.009*noise(x*1.75,d*1.2,17))-(1-lip)*.015
-    h += rise*smooth(8,14,d)*(.09*bend+.14*noise(x*.22,d*.39,28))
+    # Snow accumulates on the far terrace. Signed displacement here used
+    # to cut isolated pools through the snow behind the main shoreline.
+    drift_height = .09*bend+.14*noise(x*.22,d*.39,28)
+    accumulation = .5*(drift_height+np.hypot(drift_height,.032))
+    h += rise*smooth(8,14,d)*accumulation
     # U stores wind scour; V stores longitudinal distance.
-    uv = np.stack((.84*drift+.17*rock+.13*noise(x*4,d*7,16),np.log(d)/np.log(60)),axis=-1)
-    obj = make_mesh(name,np.stack((x,5+d,h),axis=-1),uv)
-    obj['shore'] = np.round(edge+.115,5).tolist()
+    uv = np.stack((scour+.13*noise(x*4,d*7,16),np.log(d)/np.log(60)),axis=-1)
+    # Intersect the actual sloping triangles at still water for the tide.
+    width,level = (np.abs(x[:,::-1]),h[:,::-1]) if west else (x,h)
+    row = np.arange(len(level))
+    j = np.argmax(level>=0,axis=1)
+    a,b = level[row,j-1],level[row,j]
+    shore = width[row,j-1]+(width[row,j]-width[row,j-1])*(-a)/(b-a)
+    return np.stack((x,5+d,h),axis=-1),uv,shore
+
+
+def bake_basin(grid):
+    # Concentrate samples in the foreground. src/basin.js maps world
+    # coordinates back to this grid, including the half-texel offset.
+    u = np.linspace(-1,1,1536)/1.1875
+    x = 6*u/(1-np.abs(u))
+    d = 60**np.linspace(0,1,2*len(grid)-1)
+    z = np.empty((len(d),len(x)))
+    z[::2] = [np.interp(x,row[:,0],row[:,2]) for row in grid[::-1]]
+    mid = (d[1::2]-d[:-2:2])/np.diff(d[::2])
+    z[1::2] = z[:-2:2]+mid[:,None]*np.diff(z[::2],axis=0)
+
+    # Bilinear samples along each ray keep shadows continuous between
+    # sections, even where the distant log-spaced rows are far apart.
+    def sample(axis,delta):
+        coord = np.interp(axis+delta,axis,np.arange(len(axis)))
+        i = np.minimum(coord.astype(int),len(axis)-2)
+        return i,coord-i
+
+    def horizon(dx,dy):
+        slope = np.zeros_like(z)
+        for r in (.055,.11,.22,.44,.88,1.76,3.52):
+            i,f = sample(x,dx*r)
+            j,g = sample(d,dy*r)
+            across = z[:,i]*(1-f)+z[:,i+1]*f
+            other = across[j]+g[:,None]*(across[j+1]-across[j])
+            slope = np.maximum(slope,(other-z)/r)
+        return slope
+
+    ao = sum(horizon(cos(a),sin(a)) for a in np.arange(8)*np.pi/4)/8
+    sun = horizon(.78,.626)
+    # Signed square root reserves fine elevation steps at the waterline.
+    data = np.stack((.5+.5*np.sign(z)*np.sqrt(np.abs(z)/.75),ao*3,sun*1.6),axis=-1)
+    pixels = np.clip(data*255+.5,0,255).astype('uint8')
+    subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24',
+                    '-s',f'{len(x)}x{len(d)}','-i','pipe:0','-frames:v','1',
+                    str(ASSETS/'basin.png')],input=pixels.tobytes(),check=True)
+
+
+def build_basin():
+    d = 60**np.linspace(1,0,239)
+    (west,wu,left),(east,eu,right) = [bank_section(d,side,knots) for _,side,knots in BANKS]
+    # Twelve columns per submerged shelf and a common centreline. The
+    # original banks end below water, and share their last edge with the bed.
+    d = d[:,None]
+    low = -.113-.53*smooth(1.7,6.7,d)
+    span = .86+.08*d
+    a,b = west[:,-1,0:1],east[:,0,0:1]
+    shelf = span*np.linspace(0,1,13)[1:]
+    x = np.hstack((a+shelf,(a+b)/2,b-shelf[:,::-1]))
+    gap = np.minimum(x-a,b-x)
+    rim = np.where(x<(a+b)/2,west[:,-1,2:3],east[:,0,2:3])
+    z = rim+(low-rim)*smooth(0,span,gap)
+    bed = np.stack((x,np.broadcast_to(5+d,x.shape),z),axis=-1)
+    uv = np.stack((np.zeros_like(x),np.broadcast_to(np.log(d)/np.log(60),x.shape)),axis=-1)
+    grid = np.concatenate((west,bed,east),axis=1)
+    obj = make_mesh('Basin',grid,np.concatenate((wu,uv,eu),axis=1))
+    obj['westShore'] = left.round(5).tolist()
+    obj['eastShore'] = right.round(5).tolist()
+    indices = np.arange(grid.shape[0]*grid.shape[1]).reshape(grid.shape[:2])
+    start,end = west.shape[1],west.shape[1]+bed.shape[1]
+    for name,columns in [('West',slice(0,start)),('Bed',slice(start-1,end+1)),('East',slice(end,None))]:
+        obj.vertex_groups.new(name=name).add(indices[:,columns].ravel().tolist(),1.,'REPLACE')
+    bake_basin(grid)
 
 
 def preview(obj,atlas):
@@ -319,6 +433,20 @@ def preview(obj,atlas):
     shader = nodes['Principled BSDF']
     shader.inputs['Roughness'].default_value = .86
     shader.inputs['Base Color'].default_value = (.61,.76,.9,1)
+    if obj.name == 'Basin':
+        # SurfaceUV.x carries the wind exposure used in UE and WebGL.
+        uv = nodes.new('ShaderNodeUVMap')
+        uv.uv_map,uv.location = 'SurfaceUV',(-940,260)
+        split = nodes.new('ShaderNodeSeparateXYZ')
+        split.location = (-700,260)
+        link(uv.outputs[0],split.inputs[0])
+        ramp = nodes.new('ShaderNodeValToRGB')
+        ramp.location = (-490,260)
+        ramp.color_ramp.elements[0].position = .36
+        ramp.color_ramp.elements[0].color = (.61,.76,.9,1)
+        ramp.color_ramp.elements[1].color = (.04,.115,.21,1)
+        link(split.outputs[0],ramp.inputs[0])
+        link(ramp.outputs[0],shader.inputs['Base Color'])
     if 'tier' in obj:
         tex = nodes.new('ShaderNodeTexImage')
         tex.image,tex.location = atlas,(-930,250)
@@ -355,8 +483,7 @@ for area in bpy.context.screen.areas:
     if area.type == 'VIEW_3D':
         area.spaces.active.shading.type = 'MATERIAL'
 atlas = build_ridges('--mesh-only' not in sys.argv)
-for bank in BANKS:
-    make_bank(*bank)
+build_basin()
 bpy.ops.export_scene.gltf(filepath=str(ASSETS/'valley.glb'),export_format='GLB',use_selection=True,
                           export_materials='NONE',export_animations=False,export_extras=True,
                           export_texcoords=True,export_normals=True,export_yup=True)

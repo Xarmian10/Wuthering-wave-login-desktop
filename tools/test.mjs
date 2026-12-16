@@ -6,36 +6,103 @@ import http from 'node:http';
 import {bundle} from '../build.mjs';
 import {serveScene} from './serve.mjs';
 import assert from 'node:assert/strict';
-import {defaults,sample,valid,settings,tidePhase,vortexTime,retimeVortex} from '../src/cycle.js';
+import {defaults,sample,valid,settings,tidePhase,vortexTime,retimeVortex,stillMix,xuanPeriods,
+  beijingDay,nextBeijingMidnight,worldAt} from '../src/cycle.js';
 import {waveFrame,waveSettings,phaseAt,classicWave} from '../src/wave.js';
 import {renderSize} from '../src/displays.js';
-import {Scene} from 'three';
-import {xuanfang,cityTilt} from '../src/xuanfang.js';
+import {Raycaster,Scene,Vector3} from 'three';
+import {xuanfang,cityTilt,lipTilt,lowerColumns,interiorSize} from '../src/xuanfang.js';
+import {rinascitaGeometry,skyPitch} from '../src/rinascitaGeometry.js';
+import {focal as skyFocal} from '../src/projection.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {mountains,cameraPitch,verticalFov} from '../src/land.js';
 
-// Project every prism face into the calibrated image plane. Both
-// pairs of opposite edges must stay parallel across all three facets.
+// Physical edges stay parallel in model space. The far rim recedes in
+// perspective and the front lip follows the measured camera slope.
 const cityModel=new Scene();
 xuanfang(cityModel);
 const panels=cityModel.children.find(m=>m.geometry.attributes.info).geometry.attributes.position;
 const xy=i=>[panels.getX(i)/-panels.getZ(i),panels.getY(i)/panels.getZ(i)];
 for(let i=0;i<panels.count;i+=4){
   const [a,b,c,d]=[i,i+1,i+2,i+3].map(xy);
-  for(const k of [0,1])assert(Math.abs(a[k]+c[k]-b[k]-d[k])<1e-6,'parallel city faces');
-  if(i%12===4){
-    assert(Math.abs(b[1]-a[1]+cityTilt*(b[0]-a[0]))<1e-6,'horizontal axis');
+  for(const k of [0,1,2]){
+    const p=j=>panels.getComponent(i+j,k);
+    assert(Math.abs(p(0)+p(2)-p(1)-p(3))<.0001,'parallel prism edges in world space');
+  }
+  if(i%24===0){
+    assert(xy(i+21)[0]-xy(i+20)[0]<b[0]-a[0],'far lip recedes');
+    const y=450+(a[1]+b[1])*.5*skyFocal;
+    assert(Math.abs(b[1]-a[1]+lipTilt(y)*(b[0]-a[0]))<1e-6,'projected lip');
     assert(Math.abs(c[0]-b[0]-cityTilt*(c[1]-b[1]))<1e-6,'vertical axis');
   }
 }
-console.log('PASS parallel edges on',panels.count/12,'pillars');
+console.log('PASS parallel edges on',panels.count/24,'pillars');
 // A detached pool of light or a reversed terrace order breaks occlusion.
 const cityLayer=attribute=>cityModel.children.find(m=>m.geometry.attributes[attribute]).geometry;
+{
+  const cells=lowerColumns(),p=cityLayer('paving').attributes.position;
+  assert.equal(p.count,24*cells.length);
+  const lanes=new Map();
+  let short=0,level=0,open=0;
+  for(const [j,{i,j:row,near}] of cells.entries()){
+    const k=j*24+3;
+    const u=p.getX(k)*skyFocal/-p.getZ(k),v=450+p.getY(k)*skyFocal/p.getZ(k)-489;
+    const delta=v+cityTilt*u-near;
+    assert(delta>=-.001,'lower pillars sit at or below their terrace');
+    if(near<54&&u>45&&u<315){
+      if(delta>3)short++;
+      if(delta<1)level++;
+    }
+    if(lanes.has(row))open+=i-lanes.get(row)-1;
+    lanes.set(row,i);
+  }
+  assert(short>=4&&level>=4,'visible right-hand risers beside level tops');
+  assert.equal(open,4,'open shafts between columns');
+  console.log('PASS',cells.length,'lower pillars with',open,'openings');
+}
+for(const kind of ['info','detail','paving']){
+  const {attributes:{position:p},index}=cityLayer(kind);
+  for(let i=0;i<p.count;i+=24){
+    const corners=new Set(),edges=new Set(),z=new Set();
+    const corner=j=>[p.getX(j),p.getY(j),p.getZ(j)].join(',');
+    for(let j=0;j<36;j+=3){
+      const k=i/24*36+j;
+      for(let e=0;e<3;e++){
+        const a=index.getX(k+e),b=index.getX(k+(e+1)%3);
+        const u=corner(a),v=corner(b);
+        corners.add(u);z.add(p.getZ(a));
+        if(!edges.delete(v+'>'+u))edges.add(u+'>'+v);
+      }
+    }
+    assert.equal(corners.size,8,kind+' distinct prism corners');
+    assert(z.size>1,kind+' spans multiple depths');
+    assert.equal(edges.size,0,kind+' closed edges with consistent winding');
+  }
+}
 const faces=cityLayer('info').attributes.info;
+{
+  const {coreExposure:light,interiorUV:uv}=cityLayer('info').attributes;
+  const ends=[],distant=[];
+  for(let i=0;i<faces.count;i+=24){
+    const x=uv.getX(i+12)*interiorSize,y=uv.getY(i+12)*interiorSize;
+    const r=uv.getX(i+14)*interiorSize,b=uv.getY(i+14)*interiorSize;
+    assert(x>=3&&y>=3&&r>x&&b>y&&r<=interiorSize-3&&b<=interiorSize-3,'padded optical UV');
+    for(const tile of ends)
+      assert(x>=tile.r+6||r+6<=tile.x||y>=tile.b+6||b+6<=tile.y,'separate prism interiors');
+    ends.push({x,y,r,b});
+    for(let k=0;k<24;k++){
+      const e=light.getX(i+k);
+      assert(e>=0&&e<=1.00001,'finite exposure');
+      if(faces.getZ(i)>360&&k<4)distant.push(e);
+    }
+  }
+  assert(Math.min(...distant)<.08&&Math.max(...distant)>.55,'illuminated and shaded distant shafts');
+  console.log('PASS per-prism refraction coordinates and core occlusion');
+}
 const pane=cityLayer('pane').attributes.pane;
 const emitters=new Set();
-for(let i=0;i<faces.count;i+=12){
-  if(i)assert(faces.getZ(i)<=faces.getZ(i-12),'pillars drawn back to front');
+for(let i=0;i<faces.count;i+=24){
+  if(i)assert(faces.getZ(i)<=faces.getZ(i-24),'pillars drawn back to front');
   if(faces.getW(i)>=19&&faces.getZ(i)<=406)emitters.add(faces.getY(i));
 }
 assert(emitters.size>0);
@@ -43,14 +110,33 @@ for(let i=0;i<pane.count;i+=6)assert(emitters.delete(pane.getX(i)),'halo paired 
 assert.equal(emitters.size,0);
 const towers=cityLayer('detail').attributes;
 const rows=new Map();
-for(let i=0;i<towers.detail.count;i+=12){
+for(let i=0;i<towers.detail.count;i+=24){
   const row=towers.detail.getY(i),z=towers.position.getZ(i);
   if(rows.has(row))assert.equal(rows.get(row),z);
   rows.set(row,z);
 }
 assert.equal(rows.size,3);
 assert(rows.get(0)<rows.get(1)&&rows.get(1)<rows.get(2),'terraces back to front');
-console.log('PASS',pane.count/6,'emissive halos and',towers.detail.count/12,'buildings on three terraces');
+console.log('PASS',pane.count/6,'emissive halos and',towers.detail.count/24,'buildings on three terraces');
+{
+  const layers=rinascitaGeometry();
+  const eye=new Vector3(0,.71,-5),axis=new Vector3(1,0,0);
+  const depth={};
+  for(const [name,geo] of Object.entries(layers)){
+    const {position,uv}=geo.attributes,distances=[];
+    for(let i=0;i<position.count;i++){
+      const p=new Vector3().fromBufferAttribute(position,i).sub(eye).applyAxisAngle(axis,-skyPitch);
+      assert(Math.abs(800-skyFocal*p.x/p.z-1600*uv.getX(i))<.01,name+' horizontal registration');
+      assert(Math.abs(450+skyFocal*p.y/p.z-900*uv.getY(i))<.01,name+' vertical registration');
+      distances.push(-p.z);
+    }
+    depth[name]=distances;
+    if(geo.index)assert(Math.max(...distances)-Math.min(...distances)>40,name+' modelled depth');
+  }
+  assert(depth.AuroraNear.every((d,i)=>d<depth.AuroraFar[i]),'ordered curtains');
+  assert(depth.Vortex[0]>450,'recessed vortex eye');
+  console.log('PASS sky projection, vortex depth and layered aurora');
+}
 const wave=waveSettings(),frame=waveFrame(wave);
 assert.equal(waveSettings({speed:NaN}).speed,2.45);
 assert.equal(wave.period,4.76);
@@ -111,9 +197,59 @@ assert(triangles<=180000,'terrain budget');
 console.log('Terrain triangles per pass',triangles);
 assert.equal(shore.image.width,239);
 assert(shore.image.data.some(x=>x!==0));
+// Follow the horizontal edges from west to east. The nearest zero on
+// each side of the submerged channel is where the tide makes landfall.
+{
+  const basin=terrain.getObjectByName('Basin');
+  const {position:p,uv}=basin.geometry.attributes;
+  const triangles=basin.geometry.index.array;
+  const next=new Map(),starts=new Map();
+  for(let i=0;i<triangles.length;i+=3){
+    for(let k=0;k<3;k++){
+      let a=triangles[i+k],b=triangles[i+(k+1)%3];
+      if(p.getZ(a)!==p.getZ(b))continue;
+      if(p.getX(a)>p.getX(b))[a,b]=[b,a];
+      next.set(a,b);
+      const row=Math.round(uv.getY(a)*(shore.image.width-1));
+      if(!starts.has(row)||p.getX(a)<p.getX(starts.get(row)))starts.set(row,a);
+    }
+  }
+  assert.equal(starts.size,shore.image.width);
+  for(const [row,start] of starts){
+    const crossings=[];
+    for(let a=start;next.has(a);a=next.get(a)){
+      const b=next.get(a),x=p.getX(a),dx=p.getX(b)-x,y=p.getY(a),dy=p.getY(b)-y;
+      assert(dx>0,'ascending bed section');
+      if(x<=0 && x+dx>=0)assert(y-dy*x/dx<0,'submerged centre');
+      if((y<0)!==(y+dy<0))crossings.push(x-dx*y/dy);
+    }
+    assert.equal(crossings.length,2,'single lake at section '+row);
+    const [west,east]=crossings;
+    assert(Math.abs(west+basin.userData.westShore[row])<.0001,'west tide contact');
+    assert(Math.abs(east-basin.userData.eastShore[row])<.0001,'east tide contact');
+  }
+  console.log('PASS connected lake and tide contact across',starts.size,'sections');
+}
 const silhouette=Array(1280).fill(Infinity);
 const focal=360/Math.tan(verticalFov*Math.PI/360);
 const c=Math.cos(cameraPitch),s=Math.sin(cameraPitch);
+// Trace the first visible surface in the 1280 x 720 reference camera.
+// A continuous bed alone cannot distinguish an ice face from a flat ramp.
+{
+  const basin=terrain.getObjectByName('Basin'),eye=new Vector3(0,.71,-5);
+  function hit(x,y){
+    const ray=new Vector3(x-640,360-y,-focal).normalize().applyAxisAngle(new Vector3(1,0,0),cameraPitch);
+    return new Raycaster(eye,ray).intersectObject(basin)[0];
+  }
+  for(const x of [94,128]){
+    const crest=hit(x,500),face=hit(x,514),toe=hit(x,533);
+    assert(crest.point.y-toe.point.y>.20,'visible west terrace');
+    assert(crest.uv.x<.35 && face.uv.x>.6 && toe.uv.x<.35,'snow above and below exposed ice');
+  }
+  assert(hit(298,540).point.y>hit(298,560).point.y+.03,'lower snow mound');
+  assert(hit(470,520).point.y<0 && hit(470,531).point.y>0 && hit(470,550).point.y<0,'water around the point');
+  console.log('PASS west ice face, lower mound and shoreline from the reference camera');
+}
 // The skyline on the left and right lies on different meshes. Check
 // the last visible wave arrival in mirrored angular bins.
 const ends=new Float32Array(201);
@@ -151,19 +287,25 @@ for(let t=0;t<1440;t++){
   const date=Date.UTC(2026,11,1,-8,t);
   assert.equal(sample(settings(),date).name,t<395?'night':t<480?'dawn':t<1050?'day':t<1085?'dusk':'night');
 }
-for(const prefs of [settings(),settings({mode:'loop',minutes:1,epoch:0}),settings({times:['00:00','00:01','00:02','23:59']})]){
+for(const [index,mode] of xuanPeriods.entries()){
+  const world='xuanfang',prefs=settings({world,xuanMode:mode});
+  assert.equal(prefs.xuanMode,mode);
+  assert.deepEqual(stillMix(world,sample({mode,world},0).weights),xuanPeriods.map((_,i)=>+(i===index)));
+}
+for(const prefs of [settings(),settings({mode:'loop',minutes:1,epoch:0}),settings({times:['00:00','00:01','00:02','23:59']}),
+  settings({world:'xuanfang'}),settings({world:'xuanfang',mode:'loop',minutes:1,epoch:0})]){
   const end=prefs.mode==='loop'?60000:86400000;
   const step=prefs.mode==='loop'?10:100;
   let previous=sample(prefs,0).weights;
   const seen=new Set();
   for(let t=step;t<=end;t+=step){
-    const {name,weights}=sample(prefs,t);
-    seen.add(name);
+    const {name,weights,phase}=sample(prefs,t);
+    seen.add(phase||name);
     assert(Math.abs(weights.reduce((a,b)=>a+b)-1)<1e-8);
     assert(weights.every((v,i)=>v>=0&&Math.abs(v-previous[i])<.01));
     previous=weights;
   }
-  assert.equal(seen.size,4);
+  assert.equal(seen.size,prefs.world==='xuanfang'?6:4);
   assert.deepEqual(previous,sample(prefs,0).weights);
 }
 assert(!valid(['06:00','06:00','18:00','21:00']));
@@ -173,6 +315,19 @@ assert.equal(settings({resolution:1234}).resolution,2160);
 assert.equal(settings({world:'unknown'}).world,'lahai');
 assert.equal(settings({world:'xuanfang'}).world,'xuanfang');
 assert.equal(settings({world:'rinascita'}).world,'rinascita');
+const midnight=Date.UTC(2026,11,31,16);
+const daily=settings({world:'rinascita',worldDay:beijingDay(midnight-1)});
+assert.equal(nextBeijingMidnight(midnight-1),midnight);
+assert.equal(nextBeijingMidnight(midnight),midnight+86400000);
+assert.equal(settings().worldDay,null);
+assert.equal(settings({worldDay:'invalid'}).worldDay,null);
+assert.equal(worldAt(daily,midnight-1),'rinascita');
+assert.equal(worldAt(daily,midnight),'lahai');
+assert.equal(worldAt(daily,midnight+86400000),'xuanfang');
+assert.equal(worldAt(daily,midnight+2*86400000),'rinascita');
+assert.equal(worldAt(settings(JSON.parse(JSON.stringify(daily))),midnight+7*86400000),'xuanfang');
+assert.equal(worldAt(daily,midnight-86400001),'xuanfang');
+console.log('PASS Beijing midnight, new year, skipped days and clock rollback');
 assert.deepEqual(settings({tide:{period:-5,power:200}}).tide,{period:4,power:150,style:'combined'});
 assert.deepEqual(settings({tide:{period:8,power:65,style:'distant'}}).tide,{period:8,power:65,style:'combined'});
 for(const style of ['combined','farOnly','shore'])assert.equal(settings({tide:{style}}).tide.style,style);
@@ -214,7 +369,31 @@ window.addEventListener('scene-ready',async()=>{
   return pixels;
  }
  const changedPixels=(a,b)=>a.some((v,i)=>v!==b[i]);
+ // Sample the shallow foreground below the grid. Rock detail should stay
+ // visible through a moving surface and shift gradually between frames.
+ function checkDayLake(start){
+   frame();const ripple=capture();
+   for(let i=0;i<9;i++)frame();
+   const later=capture(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   let detail=0,shortDelta=0,longDelta=0,count=0;
+   const stride=4*Math.max(1,Math.round(w*.004));
+   for(let y=Math.floor(h*.025);y<h*.115;y+=2){
+     for(let x=Math.floor(w*.32);x<w*.68;x+=2){
+       const i=4*(y*w+x)+1;
+       detail+=Math.abs(start[i]-start[i+stride]);
+       shortDelta+=Math.abs(start[i]-ripple[i]);
+       longDelta+=Math.abs(start[i]-later[i]);
+       count++;
+     }
+   }
+   check(detail>count,'Lahai lake bed detail');
+   check(longDelta>count*.5 && shortDelta<longDelta*.6,'Lahai slow surface motion');
+ }
  q('canvas').click();check(q('dialog').open,'settings');
+ const picker=q('#world'),rotate=q('#worldCycle');
+ check(Array.from(picker.options,o=>o.textContent).join(',')==='黎娜西塔,拉海洛,玄方','scene names');
+ check(rotate.getAttribute('aria-pressed')==='false','rotation off by default');
+ check(picker.getBoundingClientRect().right<rotate.getBoundingClientRect().left,'rotation button after scene');
  const resolution=q('#resolution');
  for(const height of [1080,1440,2160]){
    resolution.value=height;
@@ -229,6 +408,7 @@ window.addEventListener('scene-ready',async()=>{
    check(colors.every(prior=>changedPixels(prior,current)),'lighting '+n);
    colors.push(current);
    check(document.body.dataset.period===n,'switch '+n);
+   if(n==='day')checkDayLake(current);
  }
  frame();check(changedPixels(capture(),colors.at(-1)),'animation');
  q('#pause').click();frame();const frozen=capture();frame();check(!changedPixels(capture(),frozen),'pause');
@@ -248,6 +428,24 @@ window.addEventListener('scene-ready',async()=>{
  check(!q('#wavePane').hidden && q('#lightPane').hidden,'wave panel');
  q('#pause').click();
  function slide(id,v){const el=q('#'+id);el.value=v;el.dispatchEvent(new Event('input'));frame()}
+ // Hold water animation still and sweep the grid from the banks to the
+ // summits. Neither the surface nor the reflected slopes carry the overlay.
+ slide('wave-power',0);
+ const clearLake=capture();
+ slide('wave-power',160);
+ for(const phase of [.72,1.13,1.86,2.51]){
+   slide('phase',phase);
+   const litLand=capture(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   check(changedPixels(litLand,clearLake),'visible wave on terrain at '+phase);
+   for(let y=Math.floor(.035*h);y<.29*h;y+=2){
+     for(let x=Math.floor(.4*w);x<.6*w;x+=2){
+       const i=4*(w*y+x);
+       check(litLand[i]===clearLake[i] && litLand[i+1]===clearLake[i+1] &&
+             litLand[i+2]===clearLake[i+2],'grid on lake at '+phase);
+     }
+   }
+ }
+ slide('wave-power',100);
  slide('phase',1.86);
  const narrow=capture();
  slide('wave-crest',9);
@@ -270,7 +468,8 @@ window.addEventListener('scene-ready',async()=>{
  selectWorld('xuanfang');
  check(q('#pages').hidden && q('#wavePane').hidden && !q('#lightPane').hidden && !q('#xuanStatus').hidden,'city controls');
  const lights=[];
- for(const n of ['dawn','day','dusk','night']){
+ for(const n of ['firstLight','dawn','day','dusk','afterglow','night']){
+   check(!q('[data-mode='+n+']').hidden,'city selector '+n);
    q('[data-mode='+n+']').click();frame();
    const shot=capture();
    check(document.body.dataset.period===n && lights.every(prev=>changedPixels(prev,shot)),'city light '+n);
@@ -314,6 +513,7 @@ window.addEventListener('scene-ready',async()=>{
  const skyLoaded=new Promise(resolve=>{selectWorld('rinascita');onSchedule=resolve;});
  await skyLoaded;onSchedule=null;frame();
  check(!q('#pages').hidden && !q('#lightPane').hidden && q('#xuanStatus').hidden,'Rinascita light controls');
+ check(q('[data-mode=firstLight]').hidden&&q('[data-mode=afterglow]').hidden,'twilight controls only in Xuanfang');
  const rinaLights=[];
  for(const name of ['dawn','day','dusk','night']){
    q('[data-mode='+name+']').click();frame();
@@ -438,6 +638,27 @@ window.addEventListener('scene-ready',async()=>{
  q('#waveTab').click();
  q('#restart').click();frame();
  check(q('#phase').valueAsNumber<.5,'restart');
+ // Drive a real timer across Beijing midnight without changing the system clock.
+ q('#pause').click();frame();
+ const boundary=Date.UTC(2026,11,31,16);
+ let clock=boundary-20;
+ Date.now=()=>clock;
+ rotate.click();
+ check(rotate.getAttribute('aria-pressed')==='true'&&picker.value==='lahai'&&rotate.title.includes('玄方'),'enable today');
+ clock=boundary;
+ await new Promise(resolve=>setTimeout(resolve,50));
+ frame();
+ check(picker.value==='xuanfang'&&q('#pages').hidden&&q('#pause').textContent==='继续动画','midnight while paused');
+ selectWorld('lahai');
+ check(rotate.getAttribute('aria-pressed')==='true','manual choice keeps rotation');
+ clock+=4*86400000;
+ document.dispatchEvent(new Event('visibilitychange'));frame();
+ check(picker.value==='xuanfang'&&rotate.title.includes('黎娜西塔'),'resume after four days');
+ rotate.click();
+ clock+=86400000;
+ document.dispatchEvent(new Event('visibilitychange'));frame();
+ const fixed=JSON.parse(localStorage.getItem('lahai-ro.v1'));
+ check(fixed.worldDay===null&&fixed.world==='xuanfang'&&picker.value==='xuanfang','disable keeps current scene');
  q('#close').click();check(!q('dialog').open,'close');
  check(!gl.getError(),'WebGL error');
  document.title='PASS WebGL three worlds, tide and aurora, lighting, animation, pause, controls / vortex '+Math.round(100*moved/area)+'% / foam west,east,basin '+[west,east,basin];

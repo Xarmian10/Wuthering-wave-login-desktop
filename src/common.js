@@ -40,6 +40,7 @@ function textures() {
   return tex;
 }
 export const shared={uTime:{value:0},uMap:{value:textures()},uHeight:{value:800}};
+shared.uValleyLight={value:null};
 shared.xuan={value:false};
 shared.rina={value:false};
 shared.tide={value:new T.Vector3()};
@@ -65,6 +66,17 @@ export const common=`
   uniform vec3 ${channels.join(',')};
   uniform bool xuan,rina;
   uniform vec4 lightMix;
+  uniform sampler2D uValleyLight;
+  // The UE bake looks along -Z from the fixed eye. World projection keeps
+  // lighting attached to the surface in the mirror and in refracted rays.
+  float valleyLight(vec3 point){
+    vec3 ray=point-vec3(0.,.71,-5.);
+    vec2 uv=.5+vec2(ray.x,-ray.y)/(max(.01,-ray.z)*vec2(3.84,1.2));
+    vec2 edge=smoothstep(vec2(0.),vec2(.04),min(uv,1.-uv));
+    vec4 irradiance=texture2D(uValleyLight,uv);
+    float balance=dot(irradiance,lightMix)-160./255.;
+    return 1.+edge.x*edge.y*clamp(balance*.78,-.21,.16);
+  }
   vec3 dayColors(vec3 dawn,vec3 noon,vec3 dusk){
     return dawn*lightMix.x+noon*lightMix.y+dusk*lightMix.z;
   }

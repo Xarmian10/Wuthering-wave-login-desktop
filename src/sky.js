@@ -1,6 +1,6 @@
 import {projection,streamGLSL} from './projection.js';
 import * as T from 'three';
-import {shader,sequence} from './common.js';
+import {shader} from './common.js';
 
 export function firmament(scene) {
   const mat=shader(`
@@ -102,31 +102,4 @@ export function firmament(scene) {
   }`,{depthWrite:false,depthTest:true});
   const sky=new T.Mesh(new T.PlaneGeometry(2,2),mat);
   sky.frustumCulled=false;sky.renderOrder=10;scene.add(sky);
-}
-
-// Free-floating crystals of light at different depths.
-export function motes(scene){
-  const count=430, rng=sequence(3230),pos=[];
-  for(let i=0;i<count;i++)pos.push((rng()-.5)*36,rng()**2*9,18-rng()*36);
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  const mat=shader(`
-    uniform float uTime,uHeight;
-    varying float alpha,size;
-    void main(){
-      vec3 p=position;
-      float phi=position.x*93.+position.z*46.;
-      p.x+=.26*sin(uTime*.22+phi);p.y+=.21*sin(uTime*.34+phi*2.)+.19;
-      vec4 v=modelViewMatrix*vec4(p,1.);
-      gl_Position=projectionMatrix*v;
-      size=clamp(62./-v.z,2.,14.)*uHeight/850.;
-      gl_PointSize=max(2.,size);
-      alpha=(.11+.4*pow(.5+.5*sin(uTime*1.17+phi),2.))*smoothstep(3.,7.,-v.z);
-    }`,`
-    varying float alpha,size;
-    void main(){
-      float r=length(gl_PointCoord-.5);
-      gl_FragColor=vec4(vec3(.53,.86,1.)*(gauss(r*9.)+.24*gauss(r*4.)),alpha);
-    }`,{transparent:true,blending:T.AdditiveBlending,depthWrite:false});
-  scene.add(new T.Points(geo,mat));
 }

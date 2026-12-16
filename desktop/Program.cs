@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
-[assembly: System.Reflection.AssemblyVersion("1.4.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.9.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.9.0")]
 
 internal sealed class Surface : Form {
     internal readonly WebView2 View = new WebView2();
@@ -468,6 +468,29 @@ internal sealed class Wallpaper : ApplicationContext {
         if(await core.ExecuteScriptAsync(live+"&&gl.getError()===0")!="true")
             throw new Exception("WebGL texture restore failed");
     }
+    async Task VerifyDailyRotation(CoreWebView2 ui){
+        const string enabled="document.querySelector('#worldCycle').getAttribute('aria-pressed')==='true'";
+        await ui.ExecuteScriptAsync("if(!("+enabled+"))document.querySelector('#worldCycle').click()");
+        foreach(var surface in walls.Values){
+            var core=surface.View.CoreWebView2;
+            for(int i=0;i<40&&await core.ExecuteScriptAsync(enabled)!="true";i++)await Task.Delay(50);
+            if(await core.ExecuteScriptAsync(enabled)!="true")throw new Exception("Daily rotation relay failed");
+        }
+        // Advance just the wallpaper views. One screen sleeps across the date change.
+        walls["1"].SetCovered(true);
+        foreach(var surface in walls.Values){
+            await surface.View.CoreWebView2.ExecuteScriptAsync(
+                "window.realNow=Date.now;Date.now=()=>realNow()+86400000;document.dispatchEvent(new Event('visibilitychange'))");
+        }
+        walls["1"].SetCovered(false);
+        foreach(var surface in walls.Values){
+            var core=surface.View.CoreWebView2;
+            for(int i=0;i<40&&await core.ExecuteScriptAsync("document.body.dataset.world")!="\"xuanfang\"";i++)await Task.Delay(50);
+            if(await core.ExecuteScriptAsync("document.body.dataset.world")!="\"xuanfang\"")
+                throw new Exception("Daily rotation on wake failed");
+            await core.ExecuteScriptAsync("Date.now=realNow;document.dispatchEvent(new Event('visibilitychange'))");
+        }
+    }
     async Task Verify(){
         var ui=editor.View.CoreWebView2;
         if(await ui.ExecuteScriptAsync("document.querySelector('#display').options.length")!="3")
@@ -502,6 +525,7 @@ internal sealed class Wallpaper : ApplicationContext {
         const string selectWorld="var sceneSelector=document.querySelector('#world');sceneSelector.value=";
         const string applyWorld=";sceneSelector.dispatchEvent(new Event('change'))";
         await ui.ExecuteScriptAsync(selectWorld+"'lahai'"+applyWorld);
+        await VerifyDailyRotation(ui);
         await ui.ExecuteScriptAsync("document.querySelector('[data-mode=auto]').click();document.querySelector('#reset').click()");
         if(await ui.ExecuteScriptAsync("document.querySelector('dialog').open")!="true")
             throw new Exception("Missing preferences");
@@ -510,7 +534,7 @@ internal sealed class Wallpaper : ApplicationContext {
         foreach(string name in new[]{"night","dusk","day","dawn","auto","loop"}){
             await ui.ExecuteScriptAsync("document.querySelector('[data-mode="+name+"]').click()");
             await Task.Delay(250);
-            var result=await bg.ExecuteScriptAsync("document.querySelector('[aria-pressed=true]').dataset.mode");
+            var result=await bg.ExecuteScriptAsync("document.querySelector('[data-mode][aria-pressed=true]').dataset.mode");
             if(result!="\""+name+"\"")throw new Exception("Settings relay failed "+name+" "+result);
         }
         await ui.ExecuteScriptAsync("document.querySelector('#waveTab').click();document.querySelector('#restoreWave').click();");
@@ -566,6 +590,8 @@ internal sealed class Wallpaper : ApplicationContext {
         if(await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#display').value")!="\"all\"")
             throw new Exception("Display selection lost");
         if(await editor.View.CoreWebView2.ExecuteScriptAsync(tidal)!="true")throw new Exception("Scene setting lost");
+        if(await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#worldCycle').getAttribute('aria-pressed')==='true'")!="true")
+            throw new Exception("Daily rotation setting lost");
         if(await editor.View.CoreWebView2.ExecuteScriptAsync(vortexSaved)!="true")throw new Exception("Vortex speed lost");
         const string combined="document.querySelector('#tideStyle').value==='combined'";
         foreach(var surface in walls.Values){
@@ -578,8 +604,9 @@ internal sealed class Wallpaper : ApplicationContext {
         using(var file=File.Create("tide-settings.png"))
             await editor.View.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
         if(await editor.View.CoreWebView2.ExecuteScriptAsync(changed)!="true")throw new Exception("Wave setting lost");
-        if(await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('[aria-pressed=true]').dataset.mode")!="\"dusk\"")
+        if(await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-mode][aria-pressed=true]').dataset.mode")!="\"dusk\"")
             throw new Exception("Preferences did not persist");
+        await editor.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#worldCycle').click()");
         if(!layer.IsAttached(wall.Handle)||await bg.ExecuteScriptAsync("document.querySelector('#fallback').hidden && !document.hidden && document.body.classList.contains('wallpaper')")!="true")
             throw new Exception("WebGL wallpaper did not start");
         await bg.ExecuteScriptAsync("window.testFrames=0;requestAnimationFrame(function check(){if(++window.testFrames<3)requestAnimationFrame(check)})");
@@ -587,7 +614,7 @@ internal sealed class Wallpaper : ApplicationContext {
         if(await bg.ExecuteScriptAsync("window.testFrames")!="3")throw new Exception("Animation stalled in child window");
         using(var file=File.Create("wall.png"))
             await bg.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
-        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / WebGL context restore / per-screen stop and resume / mock 2 screens / 2560x1600 + 2560x1440 / single, all, disconnect, reconnect / all three scenes / city lighting / tide styles / tide and wave sliders / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
+        File.WriteAllText("self-test.log","PASS WebView2 "+env.BrowserVersionString+" / daily scene rotation and persistence / WebGL context restore / per-screen stop and resume / mock 2 screens / 2560x1600 + 2560x1440 / single, all, disconnect, reconnect / all three scenes / city lighting / tide styles / tide and wave sliders / 6 modes / live shell (read only) "+(ShellLayer.Locate(false)==null?"not raised":"found"));
         Quit();
     }
     [STAThread] static void Main(string[] args){

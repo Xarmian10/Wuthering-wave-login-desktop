@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {shader} from './common.js';
+import {basinField} from './basin.js';
 
 // The water mesh, foam and wet snow use the same height and the two
 // log-spaced profiles exported by Blender. A crest slows as it runs up
@@ -95,7 +96,8 @@ export function tideMesh(uniforms){
     }`,`
     varying vec3 vPos;
     varying vec4 vReflect;
-    uniform sampler2D reflection,slopes;
+    uniform sampler2D reflection,slopes,strata;
+    ${basinField}
     ${breakers}
     void main(){
       vec2 p=vPos.xz;
@@ -105,7 +107,9 @@ export function tideMesh(uniforms){
       float u=wave.x/wave.z,age=wave.w;
       float east=step(0.,p.x);
       float margin=shoreline(d,east)-abs(p.x);
-      float shallows=1.-smoothstep(-.16,.64,margin);
+      vec3 terrain=basinAt(p);
+      float waterDepth=max(0.,vPos.y-terrain.r);
+      float shallows=1.-smoothstep(.0,.07,waterDepth);
       vec2 current=vec2(.02,-.038)*uTime;
       vec2 a=texture2D(slopes,p*.129+current*.2).rg-.5;
       vec2 b=texture2D(slopes,mat2(.31,-.17,.17,.31)*p-current*.37).ba-.5;
@@ -128,6 +132,18 @@ export function tideMesh(uniforms){
         texture2D(reflection,uv+blur).rgb+texture2D(reflection,uv-blur).rgb);
       float glitter=smoothstep(.18,.47,w.y+.48*small.y);
       vec3 bed=mix(vec3(.113,.169,.177),vec3(.27,.37,.391),channel*(.26+.73*(1.-near)));
+
+      // The crest bends both rays. The shelf stays on the same mineral
+      // layers as the other worlds while foam travels over the surface.
+      vec2 tilt=slope+.074*w;
+      vec3 ray=refract(normalize(vPos-cameraPosition),normalize(vec3(tilt.x,1.,tilt.y)),.75);
+      float travel;
+      vec3 hit=bedHit(vPos,ray,terrain.r,travel);
+      vec2 mineral=texture2D(strata,mat2(.041,.078,-.048,.022)*hit.xz).rg-vec2(.51,.49);
+      float relief=dot(mineral,vec2(.147,.091));
+      float clarity=near*exp(-2.87*travel);
+      float light=valleyLight(hit);
+      bed=mix(bed,(bed+relief)*light,clarity);
       float fres=.21+.38*(1.-near)+.27*channel;
       float focus=channel*gauss((d-1.94)/.51);
       reflected*=vec3(1.)-vec3(.323,.276,.112)*focus;
@@ -139,7 +155,8 @@ export function tideMesh(uniforms){
       col*=1.-.14*near*near;
       // The blue canopy is reflected most strongly along the open channel.
       col+=vec3(-.035,.001,.12)*channel*near*max(0.,reflected.b-reflected.r);
-      col=mix(col,vec3(.255,.334,.36)+.22*(small.y+b.x+ripple.y),.65*shallows);
+      vec3 shelf=(vec3(.255,.334,.36)+relief)*light+.14*(small.y+b.x+ripple.y);
+      col=mix(col,shelf*(1.-.16*terrain.g),.65*shallows);
       float face=dot(slope,vec2(sign(p.x),-.36))*(.27+.73*near);
       col*=1.-.32*smoothstep(.018,.28,face);
       col+=vec3(.081,.128,.139)*wave.y*gauss((u+.58)/1.62);

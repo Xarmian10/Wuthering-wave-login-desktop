@@ -1,6 +1,6 @@
 import {tideMesh} from './tide.js';
 import {xuanWater} from './xuanWater.js';
-import {terrainWave} from './grid.js';
+import {basinField} from './basin.js';
 import * as T from 'three';
 import {shared,shader,sequence,clamp} from './common.js';
 // Bake two independent slope fields from periodic wave trains. Each texel
@@ -49,64 +49,90 @@ export function lake(scene,shore,strata){
     }`,`
     varying vec3 vPos;
     varying vec4 vReflect;
-    uniform sampler2D reflection,shore;
-    ${terrainWave}
+    uniform sampler2D reflection;
+    ${basinField}
 
-    uniform sampler2D slopes;
+    uniform sampler2D slopes,strata;
     ${xuanWater}
-    void main(){
-      vec2 uv=vReflect.xy/vReflect.w*.5+.5;
-      vec2 p=vPos.xz;
-      float d=distance(vPos,cameraPosition);
-      float depth=max(.01,-5.-p.y);
-      float rows=float(textureSize(shore,0).x);
-      float coord=(sat(1.-log(depth)/log(60.))*(rows-1.)+.5)/rows;
-      vec4 banks=texture2D(shore,vec2(coord,.5));
-      float dist=dot(p.x<0.?banks.rg:banks.ba,vec2(256.,1.))*(32./257.)-abs(p.x);
-      if(xuan){
-        float wetEdge=1.-smoothstep(-.04,.19,dist+.16*(fb(p*9.)-.5));
-        gl_FragColor=vec4(shallowLake(uv,p,depth,wetEdge),1.);
-        return;
-      }
+
+    // Rock below the inlet shares the banks' cavity and facet channels.
+    // Both scales stay anchored to the bed as the viewing ray bends.
+    float submergedRock(vec2 bed){
+      vec2 bedding=mat2(.041,.078,-.048,.022)*bed;
+      bedding+=vec2(.02,-.011)*(n(bed*3.2)-.5)+.019*(fb(bed*1.34)-.5);
+      vec2 slab=texture2D(strata,bedding).rg-vec2(.51,.49);
+      vec2 chips=texture2D(strata,mat2(.347,.099,-.094,.51)*bed,-.24).rg-vec2(.51,.49);
+      float lip=smoothstep(.13,.39,slab.y+.65*chips.y);
+      return dot(slab,vec2(.084,.068))+dot(chips,vec2(.041,.074))+.046*lip;
+    }
+
+    vec3 lahaiLake(vec2 uv,vec2 p,float depth,vec3 terrain){
       float daylight=lightMix.y+lightMix.z;
-      float nearField=1.-smoothstep(2.4,8.,depth);
       float fetch=fb(p*.61+vec2(.014,.025)*uTime);
       vec2 q=p+vec2(.15,-.26)*(fetch-.5);
       vec2 a=texture2D(slopes,q*.129+vec2(.002,-.009)*uTime).rg-.5;
       vec2 b=texture2D(slopes,mat2(.31,-.17,.17,.31)*q+vec2(-.008,.015)*uTime).ba-.5;
-      vec2 micro=texture2D(slopes,mat2(1.48,.74,-.74,1.48)*p+.052*a-vec2(.021,.028)*uTime).rg-.5;
-      vec2 w=(a+.72*b+.54*micro)*(.62+.86*fetch);
-      float shoreGrain=fb(p*vec2(9.3,11.1)+a*.43);
-      float margin=1.-smoothstep(-.05,.26,dist+.42*(shoreGrain-.48)+.18*b.x);
-      float farWater=smoothstep(3.,32.,depth);
-      uv.y+=.079*(1.-farWater)*sat((1.-uv.y)*6.);
+      vec2 micro=texture2D(slopes,mat2(1.21,.26,-.26,1.92)*p+.043*a-vec2(.021,.028)*uTime).rg-.5;
+      vec2 w=(a+.72*b+.38*micro)*(.62+.86*fetch);
+      vec3 view=normalize(vPos-cameraPosition);
+      vec3 normal=normalize(vec3(.144*w.x,1.,.144*w.y));
+      float fres=pow(1.-sat(dot(-view,normal)),3.);
+
+      // Submerged snow grades into mineral sediment on the same slope.
+      float grain=fb(p*vec2(9.3,11.1))-.5;
+      float shelf=1.-smoothstep(1.7,6.7,depth);
+      vec3 ray=refract(view,normal,.75);
+      float travel;
+      vec3 hit=bedHit(vPos,ray,terrain.r,travel);
+      float rock=submergedRock(hit.xz);
+      vec3 clarity=exp(-travel*vec3(3.96,3.12,2.81));
+      vec3 floorLight=dayColors(vec3(.145,.25,.34),vec3(.138,.176,.215),vec3(.117,.16,.20))
+                     +lightMix.w*vec3(.131,.205,.314);
+      floorLight+=mix(shadeIce,snowLight,.55)*rock*1.67;
+      vec3 body=deepWater+shadeIce*(.19+.016*lightMix.y-.025*lightMix.z);
+      // Silt lightens the outer shelf. Base its amount on relative depth:
+      // a fixed cutoff would trace a dark contour around the deep basin.
+      float channelDepth=max(.01,-basinAt(vec2(0.,hit.z)).r);
+      float sediment=1.-smoothstep(.0,channelDepth,-hit.y);
+      floorLight=mix(floorLight,body+shadeIce*(.026+.72*rock),.69*sediment);
+      vec3 col=mix(body,floorLight*valleyLight(hit),clarity);
+
+      // The same slope steers the sky reflection and the transmitted ray.
+      float basin=gauss((p.x+.1)/(.89+.16*length(vPos-cameraPosition)));
+      uv.y+=.079*(1.-smoothstep(3.,32.,depth))*sat((1.-uv.y)*6.);
       vec2 distortion=w*vec2(.022,.042)*(.28+.86*smoothstep(1.7,6.,depth));
       uv+=distortion;
       vec2 blur=vec2(.0006,.0014+.29*abs(distortion.y))*(1.+daylight*3.);
       vec3 mirror=texture2D(reflection,uv).rgb*.58;
       mirror+=.21*(texture2D(reflection,uv+blur).rgb+texture2D(reflection,uv-blur).rgb);
-      float fres=pow(1.-sat(cameraPosition.y/d+.18*w.y),3.);
-      float basin=gauss((p.x+.1)/(.89+.16*d));
-      float ripple=(.58*w.y+.34*w.x+.58*micro.y);
-      float sparkle=smoothstep(.22,.58,ripple)*(.4+.6*nearField);
-      float fractured=texture2D(uMap,mat2(.95,-.57,.52,1.18)*p+.074*a).a;
-      float ice=(fractured-.5)*.11+.17*(shoreGrain-.5)+.095*(fetch-.5);
-      float reflectance=mix(.26+.60*fres,.038+.057*fres,daylight);
-      vec3 col=mix(deepWater,mirror,reflectance);
-      col+=shadeIce*(.079+daylight*(.026+.094*gauss((depth-9.)/6.)));
-      col+=shadeIce*(.069*ripple+ice)*(.46+.54*nearField);
-      col*=.92+.08*basin;
-      col=mix(col,vec3(.116,.177,.23)+.4*ice,.31*nearField*lightMix.y);
+      float reflectance=mix(.12+.59*fres,.027+.107*fres,daylight);
+      col=mix(col,mirror,reflectance);
+      col*=.94+.06*basin;
       col+=pow(mirror,vec3(3.))*ringLight*basin*.14*(1.-daylight);
-      col+=rimLight*.052*sparkle;
-      col=mix(col,shadeIce,.21*smoothstep(12.,35.,depth));
-      col*=mix(.53+.47*smoothstep(1.35,6.5,depth),.98,daylight);
-      col=mix(col,shadeIce*(.77+ice+.22*w.x),margin*.82);
-      // Same near-field path and spacing as the two shores.
-      float path=.45*sat(log((length(p-vec2(0.,-5.))+12.)/15.)/log(232./15.));
-      vec3 pulse=terrainWave(col,vPos,path);
-      col=mix(col,pulse,.68*smoothstep(3.,9.,depth));
-      gl_FragColor=vec4(col,1.);
+      float ripple=.63*w.y+.29*w.x+.54*micro.y;
+      col+=shadeIce*(.055*ripple+.022*grain)*(.17+.83*shelf);
+      col+=rimLight*.073*smoothstep(.26,.53,ripple)*shelf;
+      // Distant ripples merge into the valley haze before the snow line.
+      float mist=smoothstep(3.,15.,depth);
+      vec3 haze=mix(mix(shadeIce,glow,.54),body+.15*shadeIce,daylight);
+      col=mix(col,haze,mist*mix(.34,.55,daylight));
+      col*=mix(.65+.35*smoothstep(1.35,6.5,depth),.98,daylight);
+      // The exposed mesh owns the white edge. Keep the submerged shelf
+      // wet and blue, even where the surface ray grazes the shoreline.
+      float contact=smoothstep(-.006,.003,terrain.r+.005*grain+.002*w.y);
+      return mix(col,shadeIce,.39*contact)*(1.-.092*terrain.g*sediment);
+    }
+
+    void main(){
+      vec2 uv=vReflect.xy/vReflect.w*.5+.5;
+      vec2 p=vPos.xz;
+      float depth=max(.01,-5.-p.y);
+      vec3 terrain=basinAt(p);
+      if(xuan){
+        gl_FragColor=vec4(shallowLake(uv,p,depth,terrain),1.);
+        return;
+      }
+      gl_FragColor=vec4(lahaiLake(uv,p,depth,terrain),1.);
     }`,{uniforms:{...shared,strata:{value:strata},slopes:{value:rippleSlopes()},shore:{value:shore},reflection:{value:target.texture},mirrorMatrix:{value:proj}}});
   const water=new T.Mesh(new T.PlaneGeometry(460,460).rotateX(-Math.PI/2),mat);
   scene.add(water);

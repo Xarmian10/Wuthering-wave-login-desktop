@@ -4,7 +4,6 @@ import {projection} from './projection.js';
 // systems. A stationary bed stays visible between the moving highlights.
 export const xuanWater=`
   ${projection}
-  uniform sampler2D strata;
 
   vec2 crossingWaves(vec2 p){
     // Four directions with periods of 4, 3, 2.4 and 2 seconds.
@@ -35,7 +34,7 @@ export const xuanWater=`
            +.14*(slab-.48)-.079*seam;
   }
 
-  vec3 shallowLake(vec2 uv,vec2 world,float depth,float margin){
+  vec3 shallowLake(vec2 uv,vec2 world,float depth,vec3 terrain){
     vec2 screen=composition(normalize(vPos-cameraPosition));
     vec2 s=(screen-vec2(800.,596.))/vec2(800.,304.);
     float range=max(0.,s.y),near=min(1.,range);
@@ -55,10 +54,11 @@ export const xuanWater=`
     vec3 normal=normalize(vec3(.028*slope.x,1.,.028*slope.y));
     vec3 transmitted=refract(view,normal,.75);
     float shoal=1.-smoothstep(2.,8.4,depth);
-    float waterDepth=mix(.23,.098,shoal)*(1.-.53*margin);
-    float path=waterDepth/max(.2,-transmitted.y);
-    vec2 bed=world+transmitted.xz*path;
-    float mineral=lakeBed(bed);
+    float waterDepth=max(0.,-terrain.r);
+    float margin=1.-smoothstep(-.009,.031,waterDepth+.014*(fb(world*9.)-.5));
+    float path;
+    vec3 hit=bedHit(vPos,transmitted,terrain.r,path);
+    float mineral=lakeBed(hit.xz);
     vec3 deep=dayColors(vec3(.062,.086,.091),vec3(.095,.235,.313),vec3(.126,.09,.129))+lightMix.w*vec3(.038,.056,.097);
     vec3 tint=dayColors(vec3(.398,.617,.756),vec3(.36,.729,.907),vec3(.91,.543,.392))+lightMix.w*vec3(.143,.286,.58);
     vec3 key=dayColors(vec3(.79,.94,1.),vec3(.761,.929,1.),vec3(1.,.776,.53))+lightMix.w*vec3(.413,.622,1.);
@@ -66,8 +66,9 @@ export const xuanWater=`
     float shaft=gauss(s.x/.19);
     float illumination=pool*exp(-2.42*near);
     vec3 floorLight=deep+tint*(.112+.60*pool)*(.108+.89*exp(-2.78*near));
-    float clarity=exp(-1.38*path);
-    floorLight+=mix(tint,key,.38)*mineral*clarity*(.24+.47*pool)*(.45+.55*shoal);
+    float clarity=exp(-1.18*path);
+    vec3 bedColor=floorLight+mix(tint,key,.38)*mineral*(.26+.47*pool)*(.45+.55*shoal);
+    floorLight=mix(floorLight,bedColor*valleyLight(hit),clarity);
 
     // Reflect the city in the shallow slope. Keep its vertical features and
     // displace each ray before filtering, so individual columns stay distinct.
@@ -77,7 +78,7 @@ export const xuanWater=`
     vec2 blur=vec2(.00051,.0012+.001*abs(facing));
     vec3 city=.66*texture2D(reflection,ray).rgb+.17*(texture2D(reflection,ray-blur).rgb+texture2D(reflection,ray+blur).rgb);
     float fresnel=pow(1.-sat(dot(-view,normal)),3.);
-    float reflected=(.018+.77*fresnel)*(.32+.68*pool)*(1.-smoothstep(.10,.70,near));
+    float reflected=(.018+.77*fresnel)*(.32+.68*pool)*(1.-.94*smoothstep(.10,.70,near));
     vec3 water=mix(floorLight,city,reflected);
     water+=tint*(.29*illumination+.05*pool*(1.-near));
     water+=key*(.237*shaft+.096)*exp(-3.9*near);
@@ -108,7 +109,7 @@ export const xuanWater=`
     float glint=gauss((ridge-.082)/(.089+.12*fwidth(ridge)))*litFace;
     float light=.27+.73*pool;
     water+=key*light*(.029*facing+.043*ripples.y+.048*ridge+.058*trough+.121*glint);
-    water=mix(water,floorLight+key*(.06+.042*mineral),.38*margin);
+    water=mix(water,floorLight+key*(.06+.042*mineral),.38*margin)*(1.-.09*terrain.g*margin);
     float peak=max(water.r,max(water.g,water.b)),over=max(0.,peak-.86);
     return water*(1.-over*over/((.20+over)*max(.01,peak)));
   }

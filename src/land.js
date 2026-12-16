@@ -3,6 +3,7 @@ import {shared,shader,smooth,clamp} from './common.js';
 import {projection,cameraPitch,verticalFov,cityFocus,cityDepth,focal} from './projection.js';
 import {breakers} from './tide.js';
 import {terrainWave} from './grid.js';
+import {basinField} from './basin.js';
 
 export {cameraPitch,verticalFov};
 
@@ -24,13 +25,15 @@ const vertex=`
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`;
 const fragment=`
+  ${basinField}
   ${breakers}
   ${terrainWave}
   ${projection}
   varying float vPath;
   varying vec2 surface;
   varying vec3 world,norm;
-  uniform sampler2D relief,strata;
+  uniform sampler2D relief,strata,driftMap;
+  const vec3 cityEmitter=vec3(${emitter.toArray().map(v=>v.toFixed(5)).join(',')})+vec3(0.,.71,-5.);
   // Material coordinates are fixed to the calibrated valley, including in
   // the reflection. The rock follows the dip. Wind ridges run across it.
   vec3 surfaceDetail(vec2 p,float layer){
@@ -174,7 +177,7 @@ const fragment=`
       col+=source*(.12*channel+.08*east+.08*daylight)*facing;
       // A broad source lights slopes facing the city. The snow catches
       // the most light where it collects on exposed facets.
-      vec3 toCity=vec3(${emitter.toArray().map(v=>v.toFixed(5)).join(',')})-ray;
+      vec3 toCity=cityEmitter-world;
       float incidence=smoothstep(-.16,.59,dot(N,normalize(toCity)));
       float attenuation=1./(1.+dot(toCity,toCity)/26896.);
       float direct=incidence*attenuation;
@@ -235,64 +238,131 @@ const fragment=`
     vec2 swept=vec2(p.x,p.y-.17*p.x);
     float wind=fb(swept*vec2(.73,2.1));
     float frost=fb(swept*vec2(2.4,4.2)+wind*.21);
-    float grain=n(swept*vec2(18.,39.)+3.*wind);
-    float grit=n(swept*vec2(63.,94.)+5.*frost);
-    // Resolve wind ridges even at grazing incidence. Use the fixed camera
-    // projection of the surface point so the mirror sees the same crystals.
+    // Wind relief uses the rest camera as a baking frame. This preserves
+    // texel density at the grazing angle on the low eastern shelf. Both
+    // the direct view and the mirror address the same point on the bank.
     vec2 snowUV=composition(normalize(world-vec3(0.,.71,-5.)));
-    vec3 detail=surfaceDetail(snowUV,4.);
-    float crust=detail.b;
-    float grains=detail.g;
-    float light=sat(dot(N,normalize(vec3(-.35*sign(p.x),.69,-.74))));
-    float flakes=.18*(wind-.5)+.21*(frost-.5)+.14*(grain-.5)+.09*(grit-.5)+.095*crust+.055*grains;
+    vec2 a=snowUV-vec2(800.,700.);
+    float west=1.-smoothstep(-1.5,0.,p.x);
+    float shelf=west*(1.-smoothstep(14.6,17.,-p.y));
+    float curl=n(a*vec2(.018,.037))-.5;
+    // Wind combs the low terrace towards the point. The steep cut
+    // above it carries the finer, less directional fracture texture.
+    vec2 fold=vec2(a.x,a.y-.042*a.x+.00007*a.x*a.x+5.*curl);
+    fold=mix(fold,vec2(.43*a.x,a.y+.19*a.x+2.6*curl+6.*(wind-.5)),west);
+    vec2 texel=1./vec2(textureSize(driftMap,0));
+    vec3 crustField=texture2D(driftMap,fold*vec2(1.64,2.15)*texel).rgb-.5;
+    vec2 fine=mat2(2.18,-.88,.88,2.18)*a+vec2(3.,4.)*curl;
+    vec3 powder=texture2D(driftMap,fine*texel).rgb-.5;
+    vec2 fracture=mix(fold,vec2(1.56*a.x+.52*a.y+6.*curl,.83*a.y+4.*curl),west);
+    vec2 detail=texture2D(strata,(fracture*vec2(1.31,2.1)+vec2(430.,270.))*texel).rg-.5;
+    float crust=crustField.b+.48*powder.b;
+    vec2 slope=crustField.rg+.69*powder.rg;
+    vec3 snowNormal=normalize(N-vec3(.52*slope.x,0.,.55*slope.y)*(1.-.53*shelf));
+    vec3 terrain=basinAt(p);
+    float east=smoothstep(-1.,2.,p.x);
+    // UE supplies cast shadows. Match its four light directions for the
+    // smaller crystals resolved only by the live shader, relative to level snow.
+    vec3 key=mat4x3(vec3(-.823,.242,.514),vec3(-.758,.602,.253),
+                    vec3(.887,.208,-.413),vec3(.376,.515,-.770))*lightMix;
+    // Diffuse light arriving from the opposite sky is screened by the
+    // drift crest. The basin's blue channel measures that local horizon.
+    float elevation=dot(lightMix,vec4(.24,.44,.22,.36));
+    float access=1.-smoothstep(elevation-.12,elevation+.095,terrain.b/1.6);
+    float fill=smoothstep(.025,.67,dot(N,normalize(vec3(.78,elevation,-.626))));
+    float face=sat(fill+.5*(dot(N,key)-key.y)+1.16*dot(snowNormal-N,key));
+    float sky=(1.-.40*terrain.g)*(.79+.21*access);
+    float packing=.16*(wind-.5)+.19*(frost-.5)+.19*crust+.10*powder.b;
     // Resolve snow against the current water surface over a finite
     // pixel footprint. Small crystals affect shading, not the silhouette.
     float level=rina?swell(front(p),-5.-p.y):0.;
-    float lip=.011+.012*(wind-.48)+.008*(frost-.48)+.003*grain;
+    float comb=n(vec2(.056*fold.x,.56*fold.y))-.5;
+    float lip=.003+.006*(wind-.48)+.005*(frost-.48)+.007*crust;
+    lip+=shelf*(.019*crust+.017*curl+.013*(frost-.48)+.018*comb);
     float edgeHeight=world.y-level-lip;
     float footprint=fwidth(edgeHeight)*.85;
-    float band=max(.0046,footprint);
-    coverage=smoothstep(-band,band+.003,edgeHeight);
-    float exposure=surface.x+.43*(1.-N.y)+flakes+.41*detail.r;
-    float cap=smoothstep(.16,.29,world.y+.059*crust+.027*grains);
+    float band=mix(max(.0006,footprint),clamp(footprint,.0006,.012),shelf);
+    coverage=smoothstep(-band,band,edgeHeight);
+    float wetLine=edgeHeight+.009*crust+.008*(frost-.5);
+    float ledges=n(vec2(a.x*.095,(a.y+.076*a.x+2.*curl)*.39))-.5;
+    float dry=smoothstep(.0,.013+.006*shelf,wetLine+shelf*(.021*ledges-.002));
+    float exposure=surface.x+.43*(1.-N.y)+packing+.41*detail.r;
+    float cap=smoothstep(.16,.29,world.y+.059*crust+.027*powder.b);
     exposure-=.49*cap+.26*max(0.,crust);
-    float rock=smoothstep(.25,.68,exposure)*smoothstep(.018,.087,world.y);
-    float reliefLight=mix(.286*crust,.23*detail.r+.28*detail.g,rock);
+    // Wind-scoured patches follow the drift, with the same rock boundary
+    // under each lighting rig. The lower eastern lip stays mostly covered.
+    float scour=fb(vec2(swept.x*.83,swept.y*4.1+wind*.29))-.5;
+    float rock=smoothstep(.4,.89,exposure-.36*east+.47*scour)*smoothstep(.029,.099,world.y);
+    float fault=n(vec2(a.x+.19*a.y+4.2*curl+detail.x*3.,a.y)*vec2(.097,.032));
+    float chips=n(fracture*vec2(.179,.43))-.5;
+    float cutIce=surface.x+.17*detail.r+.23*crust+.30*chips+.19*scour;
+    cutIce-=.43*smoothstep(.73,.96,fault)*smoothstep(.14,.27,world.y);
+    rock=mix(rock,smoothstep(.33,.99,cutIce)*smoothstep(.023,.09,world.y),shelf);
+    // Windward cuts and packed grains need contrast even on a sunlit
+    // surface where the broad diffuse ramp is already close to white.
+    float reliefLight=mix(.155*crust+.095*scour,.16*detail.r+.21*detail.g,rock);
+    float cut=dot(slope,normalize(vec2(.42,-.91)));
+    vec2 grains=texture2D(uMap,(1.47*fold+4.*curl)/512.).rg-.5;
+    float crystals=dot(powder.rg,vec2(.74,.46))+.24*grains.x+.15*grains.y;
+    float grainLight=.21*cut+.16*crystals-.13*max(.0,-crust);
+    reliefLight+=grainLight*dry*(1.-rock)*(1.-smoothstep(7.,15.,-p.y));
+    float powderLight=.17*crustField.b+.13*cut+.084*crystals+.071*comb;
+    reliefLight=mix(reliefLight,mix(powderLight,.12*chips+.084*detail.g,rock),shelf);
     if(rina){
-      float wet=smoothstep(-.001,.032,edgeHeight);
-      vec3 ice=mix(vec3(.35,.419,.443),vec3(.82,.834,.803),sat(.23+.75*light+flakes));
+      float light=.27+.68*face+.12*east+.5*packing;
+      vec3 ice=mix(vec3(.35,.419,.443),vec3(.82,.834,.803),sat(light));
       vec3 color=mix(ice,vec3(.128,.193,.227),rock*.88)+reliefLight*.59;
+      color*=sky;
       float far=smoothstep(9.,19.,-world.z);
       color=mix(color,vec3(.23,.312,.369),far*.94);
       vec3 snowLightTint=dayColors(vec3(.79,.866,.96),vec3(1.06,1.07,1.02),vec3(1.07,.929,.828));
       color*=snowLightTint+lightMix.w*vec3(.717,.791,.996);
       color+=dayColors(vec3(.023,.037,.081),vec3(.056,.097,.106),vec3(.084,.047,.046))*(1.-far*.55);
       vec3 edge=vec3(.201,.275,.312)*lightMix.w+dayColors(vec3(.232,.28,.37),vec3(.267,.392,.408),vec3(.373,.29,.269));
-      return mix(edge,color,.14+.86*wet);
+      return mix(edge,color,.14+.86*dry);
     }
     if(xuan){
       float exposureToCity=gauss((snowUV.x-758.)/483.)*gauss((snowUV.y-634.)/87.);
       float ripples=n(vec2(snowUV.x*.0045,(snowUV.y-.065*snowUV.x+14.*wind)*.057));
       float drift=smoothstep(.25,.73,ripples+.35*(wind-.5)+.34*crust);
-      float diffuse=.10+.24*light-.14*rock+.33*flakes+.38*drift+.24*reliefLight;
+      vec3 toCity=normalize(cityEmitter-world);
+      float light=sat(.47+.76*dot(snowNormal,toCity));
+      float diffuse=(.12+.30*light-.14*rock+.24*packing+.31*drift+.32*reliefLight)*sky;
       vec3 tint=dayColors(vec3(.64,.768,.84),vec3(.764,.92,1.),vec3(.88,.636,.527))+lightMix.w*vec3(.185,.264,.418);
       float glow=1.27*exposureToCity*(.97+.058*sin(uTime*2.094395+wind));
-      return tint*(diffuse+glow+.18*lightMix.y)*(.58+.42*smoothstep(.0,.034,edgeHeight));
+      glow*=1.-.31*lightMix.y;
+      vec3 snow=tint*(diffuse+glow*sky+.18*lightMix.y)*(.67+.33*dry);
+      float over=max(0.,max(snow.r,max(snow.g,snow.b))-.79);
+      return snow*(1.-over*over/((.30+over)*(.79+over)));
     }
-    vec3 ice=mix(shadeIce,snowLight,sat(.211+.78*light+flakes));
-    vec3 stone=mix(basalt,shadeIce,sat(.043+.43*light+flakes));
-    vec3 col=mix(ice,stone,rock*.93);
-    col*=.982+.061*(grain-.5)+.041*(grit-.5)+.13*(wind-.5);
-    col=mix(col,shadeIce*.93,.58*smoothstep(10.,18.,-world.z));
+    float brightness=.31+.75*face+.13*east+.32*packing;
+    float shoulder=smoothstep(11.7,14.,-p.y)*smoothstep(.33,.69,world.y);
+    float driftFace=smoothstep(.14,.64,surface.x+.21*chips)*(1.-smoothstep(.14,.24,world.y));
+    brightness=mix(brightness,.72+.19*face+.14*packing-.33*shoulder-.32*driftFace,shelf);
+    vec3 ice=mix(shadeIce*.79,snowLight,sat(brightness));
+    vec3 stone=mix(basalt,shadeIce,sat(.26+.56*face+packing));
+    stone=mix(stone,mix(basalt,shadeIce,.53+.24*face+.22*packing),shelf);
+    stone+=vec3(-.018,.055,.067)*shelf*lightMix.y;
+    ice*=mix(vec3(1.),vec3(.924,.993,1.018),shelf*lightMix.y);
+    vec3 col=mix(ice,stone,rock*(.78+.21*shelf))*mix(sky,.64+.36*sky,shelf);
+    col*=.99+(.055*powder.b+.088*(wind-.5))*(1.-.63*shelf);
+    col=mix(col,shadeIce*.93,.58*smoothstep(10.+2.*shelf,18.,-world.z));
     col+=snowLight*reliefLight*(1.-.61*smoothstep(10.,29.,-world.z));
-    float dry=smoothstep(.0,.043,edgeHeight);
-    col=mix(mix(deepWater,shadeIce,.68)+shadeIce*crust*.12,col,dry);
+    vec3 wet=mix(shadeIce,snowLight,.34)+shadeIce*crust*.2;
+    wet=mix(wet,mix(basalt,shadeIce,.61+.38*comb),shelf);
+    col=mix(wet,col,dry);
     return mix(col,basalt,.21*lightMix.w+.105*lightMix.x);
   }
   void main(){
     float coverage=1.;
     vec3 N=normalize(norm);
     vec3 col=tier<0.?bank(N,coverage):ridge(N);
+    // The city and orbital glow are emissive. Preserve them when adding
+    // neutral directional light to the snow and rock under those effects.
+    float strength=tier<0.?1.:mix(.49,.85,smoothstep(1.,3.,tier));
+    if(xuan)strength*=.58;
+    if(rina)strength*=.78;
+    col*=mix(1.,valleyLight(world),strength);
     gl_FragColor=vec4(terrainWave(col,world,vPath),coverage);
   }`;
 // Profile the visible skyline from the fixed camera. The two sides have
@@ -345,10 +415,9 @@ function mapRoute(terrain){
 
 // The Blender exporter emits untransformed meshes in glTF Y-up space.
 // Shore widths are ordered from the far bank towards the camera.
-export function mountains(scene,model,atlas,detail){
+export function mountains(scene,model,atlas,detail,snow){
   const terrain=[...model.children];
-  const west=model.getObjectByName('West').userData.shore;
-  const east=model.getObjectByName('East').userData.shore;
+  const {westShore:west,eastShore:east}=model.getObjectByName('Basin').userData;
   const data=new Uint8Array(west.length*4);
   for(const [side,widths] of [west,east].entries()){
     widths.forEach((value,i)=>{
@@ -362,7 +431,7 @@ export function mountains(scene,model,atlas,detail){
   shore.needsUpdate=true;
   for(const mesh of terrain){
     const uniforms={...shared,shore:{value:shore},tier:{value:mesh.userData.tier??-1},
-      crestV:{value:mesh.userData.crestV??0},relief:{value:atlas},strata:{value:detail}};
+      crestV:{value:mesh.userData.crestV??0},relief:{value:atlas},strata:{value:detail},driftMap:{value:snow}};
     mesh.material=shader(vertex,fragment,{uniforms,transparent:uniforms.tier.value<0});
     mesh.renderOrder=-(mesh.userData.tier??4)-1;
     scene.add(mesh);

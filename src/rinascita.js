@@ -1,12 +1,12 @@
 import * as T from 'three';
-import {shader,shared,sequence} from './common.js';
+import {shader,shared} from './common.js';
+import {rinascitaGeometry,skyPitch} from './rinascitaGeometry.js';
 import {focal} from './projection.js';
 import {vortexCoreRate} from './cycle.js';
 
 // Calibrated to the supplied unobstructed sky. The valley, water and
 // reflections below it come from the independent scene meshes.
 export const rinaPitch=.258;
-const skyPitch=.274;
 export {default as skySource} from '../references/rinascita-sky.png';
 
 // Last usable sky row in the 1600 x 900 composition. Feather the lower
@@ -31,23 +31,33 @@ function skyline(){
   return map;
 }
 
-export function rinascita(scene,skyMap){
-  const mat=shader(`
-    varying vec3 ray;
+// Homogeneous texture coordinates keep the knots registered through the
+// steep walls of the funnel while the mesh itself moves in the mirror.
+const surfaceVertex=`
+    uniform float uTime;
+    varying vec3 chart;
     void main(){
-      vec3 v=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.);
-      ray=v*mat3(viewMatrix);
-      gl_Position=vec4(position.xy,1.,1.);
-    }`,`
-    varying vec3 ray;
+      vec3 forward=vec3(0.,${Math.sin(skyPitch)},-${Math.cos(skyPitch)});
+      float depth=dot(position-vec3(0.,.71,-5.),forward);
+      chart=vec3(uv*vec2(1600.,900.),1.)*depth;
+      vec3 pos=position;
+      #ifdef CURTAIN
+        float phase=uTime*.32+depth*.047+uv.x*34.;
+        pos.x+=.74*sin(phase+uv.y*3.);
+        pos.y+=.51*cos(phase);
+      #endif
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+    }`;
+
+const gasFragment=`
+    varying vec3 chart;
     uniform sampler2D skyMap,skyline;
     uniform float uOrbit;
     mat2 turn(float a){
       float c=cos(a),s=sin(a);
       return mat2(c,s,-s,c);
     }
-    // Intersect the view ray with the inclined disk. Work in its own
-    // coordinates so the far side is foreshortened as the gas orbits.
+    // Convert the captured gas into the orbital coordinates of the mesh.
     vec2 disk(vec2 p){
       vec2 xy=turn(.46)*(p-vec2(811.,316.));
       return xy*vec2(1.,1.22)/max(.6,1.+.00064*xy.y);
@@ -113,6 +123,11 @@ export function rinascita(scene,skyMap){
       c+=vec3(.074,.36,.95)*shell*hot*pow(max(0.,slow.y),2.);
       return c;
     }
+    `;
+
+const curtainFragment=`
+    varying vec3 chart;
+    uniform sampler2D skyMap;
     // A folded curtain is brightest at the lower edge. Different speeds
     // of the broad folds and fine rays send light along the arc.
     vec3 curtain(float arc,float height,float weight,float seed){
@@ -148,8 +163,10 @@ export function rinascita(scene,skyMap){
       float lower=smoothstep(-.30,.3,sin(a)-.26*cos(a));
       float cyan=smoothstep(.04,.37,sky.b-sky.r);
       float span=gauss((p.x-786.)/385.);
+      #ifdef FAR_FOLD
+      return curtain(p.x+.26*p.y,bend+15.,lower*cyan*.58,16.)*span*.38;
+      #else
       vec3 light=curtain(p.x-.22*p.y,bend,lower*(.34+.87*cyan),6.);
-      light+=curtain(p.x+.26*p.y,bend+15.,lower*cyan*.58,16.);
       // Hanging rays on the left and the fine inner blue veil.
       float rays=.64*pendant(p-vec2(625.,379.),11.,72.,4.)
                 +.54*pendant(p-vec2(659.,401.),8.,43.,2.)
@@ -161,9 +178,23 @@ export function rinascita(scene,skyMap){
       float flicker=n(vec2(.023*x-t,.078*lip));
       float tip=gauss((x+9.)/59.)*gauss(lip/(2.+7.*flicker));
       tip+=.85*gauss((x-13.)/42.)*gauss((lip+15.+.25*x)/4.);
-      return light*span*.38+rays*vec3(.065,.222,.34)+streamers(p)*.54
+      return light*span*.38+rays*vec3(.065,.222,.34)
             +tip*vec3(.176,.219,.245)*(.6+.4*flicker);
+      #endif
     }
+    void main(){
+      vec2 p=chart.xy/chart.z;
+      vec3 gas=texture2D(skyMap,p/vec2(1600.,900.)).rgb;
+      vec3 tint=dayColors(vec3(.52,.56,.79),vec3(.53,.74,.9),vec3(.55,.68,.95))
+                 +lightMix.w*vec3(.22,.56,.89);
+      // Preserve headroom over the white clouds when adding emitted light.
+      vec3 transmission=1.-gas*mix(vec3(.54,.58,.68),vec3(.22,.35,.53),lightMix.w);
+      vec3 glow=aurora(p,gas)*tint*transmission;
+      gl_FragColor=vec4(glow,1.-smoothstep(526.,590.,p.y));
+    }
+    `;
+
+const skyFragment=gasFragment+`
     // The full sky capture has a daylight tint. Its green channel follows
     // cloud density, while the cyan excess separates the aurora from dust.
     // The three palettes sample dark gas, lit clouds and the lower ribbons
@@ -197,6 +228,7 @@ export function rinascita(scene,skyMap){
            +lightMix.w*vec3(.037,.061,.058))*gauss((p.x-799.)/249.);
       // Preserve the small variations in the cloud knots and star trails.
       col+=vec3(.17,.13,.09)*frost*frost*(1.-arc);
+      #ifdef VORTEX
       vec2 v=disk(p);
       float r=length(v);
       float eye=gauss(r/47.);
@@ -207,13 +239,13 @@ export function rinascita(scene,skyMap){
       vec3 tint=dayColors(vec3(.52,.56,.79),vec3(.53,.74,.9),vec3(.55,.68,.95))
                  +lightMix.w*vec3(.22,.56,.89);
       col+=light*tint*(1.-col*.78);
+      #endif
       float peak=max(col.r,max(col.g,col.b)),over=max(0.,peak-.83);
       return col*(1.-over*over/((.18+over)*max(.01,peak)));
     }
     void main(){
-      vec3 dir=normalize(ray);
-      vec3 up=vec3(0.,${Math.cos(skyPitch)},${Math.sin(skyPitch)});
-      vec2 p=vec2(800.,450.)+${focal.toFixed(5)}*vec2(dir.x,-dot(dir,up))/max(.05,dot(dir,vec3(0.,up.z,-up.y)));
+      vec2 p=chart.xy/chart.z;
+      float radius=length(disk(p));
       float border=min(min(p.x,1600.-p.x),p.y);
       float last=texture2D(skyline,vec2(p.x/1600.,.5)).r*637.5;
       // The material occupies only sky rays. Extend the atmosphere outside
@@ -221,7 +253,15 @@ export function rinascita(scene,skyMap){
       float low=max(0.,p.y-last+34.);
       vec2 samplePoint=vec2(p.x,p.y-low+33.*(1.-exp(-low/33.)));
       vec2 size=vec2(1600.,900.);
+      #ifdef VORTEX
       vec3 sky=skyFlow(samplePoint,p,size);
+      #else
+      // Fill the space behind the moving funnel with diffuse nebula.
+      // Only the disk carries the photographed eye and spiral arms.
+      vec3 sky=gasSample(samplePoint/size,dFdx(p)/size,dFdy(p)/size);
+      vec3 haze=mix(vec3(.086,.155,.211),vec3(.29,.455,.58),smoothstep(150.,460.,p.y));
+      sky=mix(haze,sky,smoothstep(144.,211.,radius));
+      #endif
       float cloud=fb(p*.016+vec2(.008*uTime,0.));
       vec3 air=mix(vec3(.066,.115,.143),vec3(.18,.28,.342),smoothstep(8.,505.,p.y));
       air*=.87+.28*cloud;
@@ -230,14 +270,15 @@ export function rinascita(scene,skyMap){
       float coverage=smoothstep(-21.,24.,border)*(1.-smoothstep(last+10.,last+68.,p.y));
       vec3 base=mix(air,sky,coverage);
       vec3 light=vec3(0.);
-      if(abs(p.x-800.)<600. && p.y<590.){
-        light=aurora(p,base)*(1.-smoothstep(490.,600.,abs(p.x-800.)))*(1.-smoothstep(526.,590.,p.y));
-      }
+      #ifdef VORTEX
+      light=streamers(p)*.54;
+      #endif
       float flow=fb((p+vec2(-3.1,1.7)*uOrbit)*.032);
       float veil=gauss((p.y-296.)/193.)*gauss((p.x-800.)/443.);
-      float pulse=cos(length(disk(p))*.029+uOrbit*1.32);
+      float pulse=cos(radius*.029+uOrbit*1.32);
       base*=1.+veil*((flow-.49)*.08+.017*pulse);
       base=skylight(p,base,light);
+      #ifdef VORTEX
       // Optical glint on the near upper edge of the eye. It occurs in
       // the camera, so the mirrored view sees only the luminous disk.
       if(cameraPosition.y>0.){
@@ -250,36 +291,29 @@ export function rinascita(scene,skyMap){
         float halo=gauss(delta.x/95.)*gauss(delta.y/24.);
         base+=vec3(.87,.982,1.)*pulse*(.055*ray+.04*bloom+.11*spot+.023*halo);
       }
+      gl_FragColor=vec4(base,1.-smoothstep(213.,277.,radius));
+      #else
       gl_FragColor=vec4(base,1.);
-    }`,{depthWrite:false,uniforms:{...shared,skyMap:{value:skyMap},skyline:{value:skyline()}}});
-  const sky=new T.Mesh(new T.PlaneGeometry(2,2),mat);
-  sky.frustumCulled=false;
-  sky.renderOrder=10;
-  scene.add(sky);
-  stardust(scene);
-}
+      #endif
+    }`;
 
 // Fast inner light flecks and sparse outer sparks share the vortex tilt.
 // Their positions form nested, inclined orbits at different depths.
-function stardust(scene){
-  const rng=sequence(289),data=[];
-  for(let i=0;i<598;i++){
-    const r=i<96?19+rng()*23:62+rng()**1.36*241;
-    data.push(r,6.283*rng(),rng());
-  }
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(data,3));
-  const mat=shader(`
+function stardustMaterial(){
+  return shader(`
+    attribute vec3 orbit;
     uniform float uTime,uHeight,uOrbit;
     varying float alpha;
     void main(){
-      float r=position.x,seed=position.z;
-      float a=position.y-uOrbit*(.041+.445*exp(-r*.015))*(.7+.61*seed);
+      float r=orbit.x,seed=orbit.z;
+      float a=orbit.y-uOrbit*(.041+.445*exp(-r*.015))*(.7+.61*seed);
       vec2 v=vec2(cos(a),.78*sin(a))*r;
       v=mat2(.899,.438,-.438,.899)*v;
       float d=392.+seed*52.+.18*r*sin(a);
       vec2 xy=(vec2(11.,134.)+v)*d/${focal.toFixed(5)};
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(xy,-d,1.);
+      vec2 cs=vec2(${Math.cos(skyPitch)},${Math.sin(skyPitch)});
+      vec3 star=vec3(xy.x,.71+dot(cs,vec2(xy.y,d)),-5.+dot(cs,vec2(-d,xy.y)));
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(star,1.);
       gl_PointSize=max(1.,(.91+1.94*seed)*uHeight/900.);
       alpha=.83*pow(seed,1.65)*(.47+.42*sin(seed*123.+uTime*(.42+.45*seed)));
     }`,`
@@ -288,9 +322,28 @@ function stardust(scene){
       gl_FragColor=vec4(vec3(.65,.94,1.),alpha*gauss(3.9*length(gl_PointCoord-.5))*
         dot(lightMix,vec4(.32,.19,.31,.44)));
     }`,{depthWrite:false,transparent:true,blending:T.AdditiveBlending});
-  const motes=new T.Points(geo,mat);
-  motes.frustumCulled=false;
-  motes.position.set(0,.71,-5);
-  motes.rotation.x=skyPitch;
-  scene.add(motes);
+}
+
+export function rinascita(scene,skyMap){
+  const geometry=rinascitaGeometry();
+  const uniforms={...shared,skyMap:{value:skyMap}};
+  const gas={...uniforms,skyline:{value:skyline()}};
+  function layer(name,material,order){
+    const Shape=name==='Stardust'?T.Points:T.Mesh;
+    const object=new Shape(geometry[name],material);
+    object.name=name;
+    object.renderOrder=order;
+    scene.add(object);
+    return object;
+  }
+  layer('Nebula',shader(surfaceVertex,skyFragment,{depthWrite:false,uniforms:gas}),10);
+  layer('Vortex',shader(surfaceVertex,skyFragment,{
+    defines:{VORTEX:1},depthWrite:false,transparent:true,uniforms:gas
+  }),-10);
+  layer('Stardust',stardustMaterial(),-9).frustumCulled=false;
+  const curtain=defines=>shader(surfaceVertex,curtainFragment,{
+    defines:{CURTAIN:1,...defines},depthWrite:false,transparent:true,blending:T.AdditiveBlending,uniforms
+  });
+  layer('AuroraFar',curtain({FAR_FOLD:1}),-8);
+  layer('AuroraNear',curtain({}),-7);
 }

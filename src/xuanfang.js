@@ -2,10 +2,12 @@ import * as T from 'three';
 import {sequence,shader} from './common.js';
 import {projection,focal,cameraPitch,cityFocus as focus,cityDepth} from './projection.js';
 
-// All edges and shafts use this camera-plane basis. The
-// lower and upper faces differ by a translation along the same axis.
+// Reference axes for the suspended vault and the terraces beneath it.
 export const cityTilt=.16;
+export const lipTilt=y=>cityTilt*Math.min(1,Math.max(.36,(y-125)/283));
+const recede=(x,y,r)=>[(focus[0]-x)*(1-r),(focus[1]-y)*(1-r)*(x<670 ? .84 : 1)];
 const slope=cityTilt.toFixed(3);
+const cityLow=`vec3(.168,.228,.264)*lightMix.x+vec3(.533,.792,.9)*lightMix.y+vec3(.88,.478,.283)*lightMix.z`;
 const cityLight=`
   const float tilt=${slope};
   vec2 cityFrame(vec2 q){
@@ -13,11 +15,13 @@ const cityLight=`
   }
   vec3 illumination(){
     return lightMix.x*vec3(.787,.923,1.)+lightMix.y*vec3(.76,.966,1.)
-      +lightMix.z*vec3(1.,.736,.404)+lightMix.w*vec3(.48,.715,1.);
+      +lightMix.z*vec3(1.,.736,.404)+lightMix.w*vec3(.48,.715,1.)
+      +lightMix.w*(lightMix.x*vec3(-.18,.31,.12)+lightMix.z*vec3(-.48,-.08,.52));
   }
   vec3 glass(){
     return lightMix.x*vec3(.324,.545,.589)+lightMix.y*vec3(.314,.664,.81)
-      +lightMix.z*vec3(.511,.372,.348)+lightMix.w*vec3(.18,.37,.681);
+      +lightMix.z*vec3(.511,.372,.348)+lightMix.w*vec3(.18,.37,.681)
+      +lightMix.w*(lightMix.x*vec3(-.18,.24,.21)+lightMix.z*vec3(-.43,-.06,.45));
   }
   float emission(float seed,float spill){
     float phase=.5+.5*sin(uTime*2.094395+seed*79.);
@@ -43,9 +47,10 @@ function sky(scene){
   const mat=shader(`
     varying vec3 ray;
     void main(){
-      vec3 v=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.);
-      ray=v*mat3(viewMatrix);
-      gl_Position=vec4(position.xy,1.,1.);
+      vec4 world=modelMatrix*vec4(position,1.);
+      ray=world.xyz-cameraPosition;
+      vec4 clip=projectionMatrix*viewMatrix*world;
+      gl_Position=clip.xyww;
     }`,`
     varying vec3 ray;
     ${projection}
@@ -71,12 +76,18 @@ function sky(scene){
       col+=vec3(.12,.17,.26)*gauss((p.y-348.)/106.)*sat(abs(p.x-800.)/560.)*mist;
       vec2 q=p-vec2(800.,489.);
       vec3 high=vec3(.056,.083,.089)*lightMix.x+vec3(.063,.208,.306)*lightMix.y+vec3(.123,.115,.196)*lightMix.z;
-      vec3 low=vec3(.168,.228,.264)*lightMix.x+vec3(.533,.792,.9)*lightMix.y+vec3(.88,.478,.283)*lightMix.z;
+      vec3 low=${cityLow};
       float sun=gauss((p.x-1118.)/450.)*gauss((p.y-323.)/183.);
       vec3 atmosphere=mix(high,low,v*v)*(.81+.37*clouds);
       atmosphere+=.31*mist*(high+low)*smoothstep(.2,.82,v);
       atmosphere+=sun*(.12+mist*.33)*(lightMix.y*vec3(.64,.89,1.)+lightMix.z*vec3(1.,.8,.46));
       col=col*lightMix.w+atmosphere;
+      // The eastern horizon lights first. At twilight only the lowest
+      // cloud bank holds warm light while the zenith cools.
+      float eastLight=gauss((p.x-1010.)/345.)*gauss((p.y-376.)/106.);
+      col+=lightMix.x*lightMix.w*eastLight*vec3(.38,.57,.55)*(.46+.83*mist);
+      col+=lightMix.z*lightMix.w*(vec3(-.18,-.055,.21)*(1.-v)
+           +vec3(.77,.24,.09)*gauss((p.y-427.)/51.)*(.23+.77*mist));
       // Long filaments on the outer arcs frame a denser star cloud.
       vec2 st=p-vec2(771.,112.);
       vec2 warp=vec2(clouds,mist)-.5;
@@ -99,61 +110,158 @@ function sky(scene){
       col+=nebula*clear*(.28*haze*(.41+mist)+.47*cloudLight+.28*arch*billow+.20*(west+east));
       float stars=dust(st/13.,27.)+.7*dust(st/5.3,719.);
       col+=vec3(.85,.94,1.)*stars*clear*(.48+1.03*haze+1.62*cloudLight)*(1.-v);
-      vec2 uvCity=cityFrame(q);
-      float below=uvCity.y;
-      // Slabs converge below the city. Resolve the narrow paths using
-      // their projected footprint, including in the low-resolution mirror.
-      vec2 uv=vec2(uvCity.x*1.06,69.)/max(6.,below+3.);
-      uv.y+=.035*uv.x;
-      vec2 footprint=max(fwidth(uv),vec2(.0001));
-      if(below>1.){
-        vec2 lines=abs(fract(uv+.5)-.5);
-        vec2 grooves=1.-smoothstep(vec2(0.),.021+.77*footprint,lines);
-        grooves*=1.-smoothstep(.32,1.3,footprint);
-        vec2 cell=floor(uv);
-        float tile=rand(cell);
-        float seams=max(grooves.x,grooves.y);
-        float stone=mix(tile,.46,smoothstep(.22,1.,max(footprint.x,footprint.y)));
-        float shaft=gauss(uvCity.x/(25.+.91*below))*gauss(below/58.);
-        float haze=gauss(uvCity.x/202.)*gauss(below/58.);
-        float glint=pow(n(vec2(uvCity.x*.19,below*.054+.053*uTime)),3.);
-        vec3 floorCol=glass()*(.399+.368*stone)+low*.14;
-        floorCol+=illumination()*(.12*shaft+.13*haze)*(.54+.46*stone+.73*glint);
-        float sweep=smoothstep(.03,.31,fract(uv.y));
-        floorCol*=.79+.21*sweep;
-        floorCol=mix(floorCol,glass()*.14,seams*(.32+.38*haze));
-        float edge=gauss((fract(uv.y)-.94)/(.011+.53*footprint.y));
-        floorCol+=illumination()*edge*(.17+.34*tile)*haze;
-        floorCol+=glass()*.27*glint*shaft*sweep;
-        floorCol+=illumination()*grooves.x*pow(tile,4.)*haze;
-        floorCol+=glass()*.16*gauss((below-14.)/2.);
-        floorCol=mix(floorCol,glass()*.56,.31*smoothstep(88.,347.,abs(uvCity.x)));
-        col=mix(col,floorCol,smoothstep(2.,16.,below));
-      }
+      float below=cityFrame(q).y;
       col+=radiance(p)*(1.-.52*lightMix.y-.24*lightMix.z)*(1.-.64*smoothstep(8.,44.,below));
       col-=max(vec3(0.),col-.86)*.51*lightMix.y;
       gl_FragColor=vec4(col,1.);
-    }`,{depthWrite:false});
-  const bg=new T.Mesh(new T.PlaneGeometry(2,2),mat);
-  bg.frustumCulled=false;
-  bg.renderOrder=10;
-  scene.add(bg);
+    }`,{side:T.BackSide,depthWrite:false});
+  addCityMesh(scene,'Firmament',new T.SphereGeometry(2400,64,32),mat,10);
 }
 
-// Lower front edges, widths, lengths, projected depth ratios. Each solid
-// extends away from the viewer along a common family of parallel lines.
+// Lift a surveyed point into city-local space. Each prism has two
+// independently positioned rims, ordered counterclockwise from lower left.
+const point=(x,y,d)=>[(x-800)*d/focal,(450-y)*d/focal,-d];
+const tilted=(u,v,d)=>point(focus[0]+u+cityTilt*v,focus[1]+v-cityTilt*u,d);
+function solids(attribute){
+  const pos=[],uv=[],data=[],indices=[];
+  function face(a,b,c,d,values,reverse=false){
+    const i=pos.length/3;
+    pos.push(...a,...b,...c,...d);
+    uv.push(0,0,1,0,1,1,0,1);
+    data.push(...values,...values,...values,...values);
+    if(reverse)indices.push(i,i+2,i+1,i,i+3,i+2);
+    else indices.push(i,i+1,i+2,i,i+2,i+3);
+  }
+  return {
+    prism([a,b,c,d],[e,f,g,h],wall,side,base,roof){
+      face(a,b,c,d,wall);
+      face(b,f,g,c,side);
+      face(a,e,h,d,side,true);
+      face(a,b,f,e,base,true);
+      face(d,c,g,h,roof);
+      face(e,f,g,h,wall,true);
+    },
+    geometry(){
+      const geo=new T.BufferGeometry();
+      geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      geo.setAttribute(attribute,new T.Float32BufferAttribute(data,4));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+  };
+}
+
+// Column rims converge on the city axis. The lit gaps in the reference
+// are narrow near the beam and widen into a stepped trench on the right.
+export function lowerColumns(){
+  const rng=sequence(38302);
+  const rows=[0,3.1,6.4,10.8,16.5,24.5,36,53,79,120,210,360];
+  const cells=[];
+  for(let j=1;j<rows.length;j++){
+    const near=rows[j],far=rows[j-1];
+    const span=Math.ceil(620/((far+6)*1.18));
+    for(let i=-span;i<span;i++){
+      const seed=rng(),h=(near+far)/2,u=(i+.5)*(h+6)*1.18;
+      const trench=(j===3&&u>75&&u<165)||(j===4&&u>115&&u<200)
+        ||(j===5&&u>204&&u<246)||(j===6&&u>131&&u<196);
+      const opening=(j===3&&i===6)||(j===4&&i===7)||(j===5&&i===8)||(j===6&&i===3);
+      if(opening)continue;
+      // In the backlit left and centre lanes the tops stay nearly level.
+      // The outer rows expose a few full risers and clusters of short piers.
+      const drop=trench ? .66+.34*seed :
+        (u>45&&u<315&&seed<.22) ? .27+seed : seed*.066;
+      const rise=(near-far)*drop+.48*Math.max(0,seed-.52);
+      cells.push({i,j,near,far,rise,seed});
+    }
+  }
+  return cells;
+}
+
+function causeway(scene){
+  const paving=solids('paving');
+  const scale=1+cityTilt**2;
+  for(const {i,near,far,rise,seed} of lowerColumns()){
+    const rim=h=>{
+      const d=250+146*75/(h+75);
+      const width=(h+6)*1.18;
+      const corner=(k,y)=>tilted(k*width/scale,(h+y*focal/d)/scale,d);
+      const base=18+.34*near;
+      const top=rise*320/focal;
+      return [corner(i+.022,base),corner(i+.978,base),corner(i+.978,top),corner(i+.022,top)];
+    };
+    const face=kind=>[kind,seed,rise/(near-far),near];
+    paving.prism(rim(near),rim(far),face(0),face(1),face(0),face(2));
+  }
+  const mat=shader(`
+    attribute vec4 paving;
+    varying vec3 local;
+    varying vec2 faceUV;
+    varying vec4 cell;
+    void main(){
+      local=position;
+      faceUV=uv;
+      cell=paving;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,`
+    varying vec3 local;
+    varying vec2 faceUV;
+    varying vec4 cell;
+    ${cityLight}
+    void main(){
+      vec2 p=vec2(800.,450.)+vec2(local.x,-local.y)*${focal.toFixed(5)}/(-local.z);
+      vec2 q=cityFrame(p-vec2(800.,489.));
+      float h=max(0.,q.y),seed=cell.y;
+      vec2 footprint=max(fwidth(faceUV),vec2(.0001));
+      vec2 edge=min(faceUV,1.-faceUV)/footprint*900./uHeight;
+      float beam=gauss(q.x/(53.+h*.81))*gauss(h/64.);
+      float haze=gauss(q.x/245.)*gauss(h/58.);
+      float scatter=gauss(q.x/107.)*gauss(h/30.);
+      vec3 light=mix(illumination(),vec3(.89,.952,1.),.34);
+      vec3 tint=glass()*.66+${cityLow}*.13;
+      float bands=n(vec2(q.x*.079+seed*.32,h*.021+.023*uTime));
+      float reflection=n(vec2(q.x*.36+seed*.2,h*.034));
+      float reflected=.59*bands+.99*pow(reflection,5.);
+      float shininess=.77+.33*seed;
+      float high=step(1.5,cell.x);
+        float gloss=gauss(edge.y/.63)*(.25+.75*faceUV.y);
+      float join=gauss(edge.x/.48);
+      float corner=gauss(length(edge)/.92);
+      float facet=.46+.3*step(.5,cell.x)+.24*high;
+      vec3 col=tint*(.76+.28*seed+.17*faceUV.y)*facet;
+      col+=light*high*(.074*haze+.11*beam+.09*scatter+(.093+.53*beam)*reflected)*shininess;
+        col+=light*high*gloss*(.045+.22*beam)*(.46+.54*seed);
+      col*=1.-.51*smoothstep(.09,.89,cell.z);
+      col*=1.-.45*join;
+      col+=light*(.26+.58*seed)*corner*(.59+.77*beam);
+      col+=light*gauss(edge.x/.55)*.17*(1.-high)*faceUV.y;
+      col+=radiance(p)*(.52+.38*high)*(1.-.68*smoothstep(9.,42.,h));
+        col+=light*(.26*gauss(h/8.)*gauss(q.x/340.)+.23*scatter);
+      col-=max(vec3(0.),col-.86)*(.31+.27*lightMix.y);
+      gl_FragColor=vec4(col,smoothstep(.0,14.,h));
+    }`,{transparent:true});
+  addCityMesh(scene,'Causeway',paving.geometry(),mat,11);
+}
+
+// Lower front edges, widths, lengths and front/back depth ratios.
 const landmarks=[
-  [341,328,95,115,.89],[486,318,90,153,.82],[580,235,114,130,.83],
-  [711,287,56,147,.80],[766,335,29,116,.86],[844,264,40,164,.82],
-  [1037,320,62,192,.71],[1153,240,77,179,.83],[1132,151,34,108,.84],
-  [1226,203,51,127,.85],[1181,370,42,174,.85],[1347,185,51,115,.81],
+  [341,328,95,115,.89],[486,318,90,153,.82],[580,234,113,154,.82],
+  [711,287,52,147,.79],[766,335,29,116,.86],[844,266,40,164,.80],
+  [1037,318,61,192,.755],[1153,238,77,179,.85],[1140,151,29,108,.84],
+  [1226,203,51,127,.85],[1174,369,44,174,.963],[1347,185,51,115,.81],
   [541,426,74,92,.79],[646,421,48,124,.84],[704,405,21,80,.79],
-  [894,407,45,139,.78],[946,395,61,126,.81],[1120,387,58,136,.86]
+  [894,407,45,139,.78],[955,383,43,126,.86],[1077,407,44,129,.943],
+  [1042,401,19,74,.936],[1020,418,30,72,.944],[1002,410,14,82,.914],
+  [1102,367,21,104,.92],[1115,349,17,87,.928],[908,343,24,94,.84],
+  [673,256,24,162,.899],[750,329,29,164,.925],[469,214,74,145,.993],
+  [1089,389,30,128,.959],[1124,378,39,137,.965],[1163,351,19,130,.956]
 ];
 
-function addCityMesh(scene,geometry,material,order){
+function addCityMesh(scene,name,geometry,material,order){
   material.forceSinglePass=true;
   const mesh=new T.Mesh(geometry,material);
+  mesh.name='Xuanfang.'+name;
   mesh.position.set(0,.71,-5);
   mesh.rotation.x=cameraPitch;
   mesh.renderOrder=order;
@@ -161,8 +269,60 @@ function addCityMesh(scene,geometry,material,order){
   return mesh;
 }
 
-// The vault stays anchored. Only the light inside each pane moves.
-function vault(scene){
+// The UE bake and the live mesh address the same plate in the optical atlas.
+// Give the wide foreground ends more texels and pad every tile for filtering.
+export const interiorSize=2048;
+
+// Trace the finite segment from the core to a corner through the other
+// prisms. A change of basis makes each oblique prism a unit cube.
+function coreExposure(geometry){
+  const {position,normal}=geometry.attributes;
+  const lamp=new T.Vector3(...point(...focus,cityDepth));
+  const boxes=[];
+  for(let i=0;i<position.count;i+=24){
+    const vertex=k=>new T.Vector3().fromBufferAttribute(position,i+k);
+    const origin=vertex(0),axis=k=>vertex(k).sub(origin);
+    const basis=new T.Matrix4().makeBasis(axis(1),axis(15),axis(3)).setPosition(origin).invert();
+    const a=lamp.clone().applyMatrix4(basis);
+    boxes.push({m:basis.elements,start:[a.x,a.y,a.z]});
+  }
+  function visibility(dir,self){
+    let absorption=0;
+    for(let j=0;j<boxes.length;j++){
+      if(j===self)continue;
+      const {m,start}=boxes[j];
+      let low=0,high=1;
+      for(let k=0;k<3;k++){
+        const d=m[k]*dir.x+m[k+4]*dir.y+m[k+8]*dir.z;
+        if(Math.abs(d)<1e-8){
+          if(start[k]<0||start[k]>1){high=0;break;}
+        }else{
+          const a=-start[k]/d,b=(1-start[k])/d;
+          low=Math.max(low,Math.min(a,b));
+          high=Math.min(high,Math.max(a,b));
+          if(high<=low)break;
+        }
+      }
+      if(high>low)absorption+=Math.min(.78,(high-low)*dir.length()*.046);
+      if(absorption>4)break;
+    }
+    return Math.exp(-absorption);
+  }
+  const light=new Float32Array(position.count),n=new T.Vector3();
+  for(let j=0;j<boxes.length;j++){
+    const corners=new Map();
+    for(let k=j*24;k<(j+1)*24;k++){
+      const dir=new T.Vector3().fromBufferAttribute(position,k).sub(lamp);
+      const key=dir.toArray().join(',');
+      if(!corners.has(key))corners.set(key,visibility(dir,j));
+      const facing=-n.fromBufferAttribute(normal,k).dot(dir.normalize());
+      light[k]=corners.get(key)*(.14+.86*Math.max(0,facing));
+    }
+  }
+  geometry.setAttribute('coreExposure',new T.BufferAttribute(light,1));
+}
+
+export function vaultGeometry(){
   const random=sequence(33173);
   const blocks=[];
   for(let i=0;i<196;i++){
@@ -182,46 +342,52 @@ function vault(scene){
     blocks.push([x,y,w,h,r,328-.46*w+random()*6,random()]);
   }
   blocks.sort((a,b)=>b[5]-a[5]);
-  const pos=[],uv=[],info=[],indices=[];
-  function face(corners,kind,seed,depth,width){
-    const first=pos.length/3;
-    corners.forEach(([x,y,d],i)=>{
-      pos.push((x-800)*d/focal,(450-y)*d/focal,-d);
-      uv.push(i===1||i===2?1:0,i>1?1:0);
-      info.push(kind,seed,depth,width);
-    });
-    indices.push(first,first+1,first+2,first,first+2,first+3);
-  }
-  // Painter order within the translucent group. Only the three visible
-  // facets are needed from the fixed camera and its near-coincident mirror.
+  const columns=solids('info');
+  // Preserve width and length in 3D. The farther section occupies fewer
+  // pixels, especially on the large glass ends above the left ridge.
   for(const [x,y,w,h,ratio,d,seed] of blocks){
-    const corner=(side,above)=>{
-      const dx=side*w/2;
-      return [x+dx-cityTilt*above,y-cityTilt*dx-above,d];
+    const rim=(r)=>{
+      const [dx,dy]=recede(x,y,r);
+      const corner=(a,b)=>point(x+dx+r*(a-cityTilt*b),y+dy-r*(lipTilt(y)*a+b),d/r);
+      return [corner(-w/2,0),corner(w/2,0),corner(w/2,h),corner(-w/2,h)];
     };
-    // Oblique projection. Translate all four corners by the same
-    // receding vector, rather than tapering the back rim independently.
-    const dx=(focus[0]-x)*(1-ratio),dy=(focus[1]-y)*(1-ratio);
-    const away=([a,b,z])=>[a+dx,b+dy,z/ratio];
-    const l=corner(-1,0),r=corner(1,0),lt=corner(-1,h),rt=corner(1,h);
-    const [s,t]=x<800?[r,rt]:[l,lt];
-    face([s,away(s),away(t),t],1,seed,d,w);
-    face([l,r,rt,lt],0,seed,d,w);
-    face([l,r,away(r),away(l)],2,seed,d,w);
+    const wall=[0,seed,d,w],side=[1,seed,d,w],pane=[2,seed,d,w];
+    columns.prism(rim(1),rim(ratio),wall,side,pane,wall);
   }
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  geo.setAttribute('info',new T.Float32BufferAttribute(info,4));
-  geo.setIndex(indices);
+  const geometry=columns.geometry();
+  coreExposure(geometry);
+  const lookup=new T.BufferAttribute(new Float32Array(geometry.attributes.position.count*2),2);
+  const order=blocks.map((_,i)=>i).sort((a,b)=>blocks[b][2]-blocks[a][2]);
+  for(const [rank,i] of order.entries()){
+    const [start,width,height,offset]=rank<8?[0,512,256,0]:rank<64?[8,256,128,512]:[64,96,48,1408];
+    const across=Math.floor(interiorSize/width);
+    const x=(rank-start)%across*width,y=offset+Math.floor((rank-start)/across)*height;
+    if(y+height>interiorSize)throw Error('Expand the vault atlas for the new columns');
+    for(let k=i*24+12;k<i*24+16;k++){
+      const u=geometry.attributes.uv.getX(k),v=geometry.attributes.uv.getY(k);
+      lookup.setXY(k,(x+3+u*(width-6))/interiorSize,(y+3+v*(height-6))/interiorSize);
+    }
+  }
+  geometry.setAttribute('interiorUV',lookup);
+  return {blocks,geometry};
+}
+
+function vault(scene){
+  const {blocks,geometry}=vaultGeometry();
   const mat=shader(`
     attribute vec4 info;
+    attribute vec2 interiorUV;
+    attribute float coreExposure;
+    varying float direct;
+    varying vec2 opticalUV;
     varying vec2 faceUV;
     varying vec3 localPosition;
     varying vec4 facet;
     void main(){
       vec3 a=position;
       localPosition=a;
+      opticalUV=interiorUV;
+      direct=coreExposure;
       faceUV=uv;
       facet=info;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(a,1.);
@@ -229,58 +395,75 @@ function vault(scene){
     varying vec2 faceUV;
     varying vec3 localPosition;
     varying vec4 facet;
+    varying vec2 opticalUV;
+    varying float direct;
     ${cityLight}
 
-    // The recess behind the lower pane contains luminous inclusions.
-    // The pane is edged by a thin bright bevel and a darker inset lip.
-    vec3 pane(vec2 axis,vec2 uv,vec2 edge,vec3 glassColor,vec3 emitter,float seed,float drive){
-      vec2 local=uv*vec2(1.48,.93)+seed*31.;
-      float clouds=fb(local*1.52+vec2(.014,-.011)*uTime);
-      float fragments=fb(local*6.2+clouds*.42);
-      // Internal reflections continue along the city axis across the
-      // oblique lower face instead of following its receding edges.
-      float veils=n(vec2(axis.x*.28+seed*56.,axis.y*.019+.036*uTime));
-      float veins=texture2D(uMap,local*1.54+clouds*.07).a;
-      vec2 hot=vec2(.22+.57*fract(7.7*seed),.74+.12*sin(40.*seed));
-      float pocket=gauss(length((uv-hot)*vec2(2.85,1.9)));
-      float volume=sat(.46*uv.y+.48*pocket+.53*(clouds-.45)+.29*(fragments-.5));
-      float flare=smoothstep(.55,.93,volume+.34*(veins-.52));
-      float striation=pow(veils,7.)*(.25+.75*uv.y);
-      float fleck=smoothstep(.78,.97,veins+.19*(fragments-.5));
-      float border=min(edge.x,edge.y);
-      float lip=gauss((border-1.6)/1.04);
-      float rim=gauss(border/.83);
-      float lines=n(vec2(axis.x*.79+seed*71.,axis.y*.028+seed*17.));
-      float shafts=(.23+.77*uv.y)*pow(lines,7.);
-      float threads=pow(n(vec2(axis.x*1.25+seed*87.,seed)),12.);
-      float pulse=gauss((uv.y-.52-.32*sin(uTime*2.094395+seed*80.))/.13);
-      float spark=pow(n(vec2(axis.x*.49,axis.y*.36+seed*37.)),12.);
-      float corner=gauss(length(edge)/1.9);
-      vec3 c=glassColor*(.39+.38*uv.y+.18*volume+.16*striation+.047*(veins-.5));
-      c+=emitter*threads*(.17+.25*pulse+.23*uv.y);
-      c+=emitter*drive*(.054+.16*volume+.082*flare+.099*striation+.055*fleck+.31*shafts+.46*spark);
-      c*=1.-.16*lip;
-      c+=emitter*corner*(.25+.41*drive);
-      c+=emitter*(.05+.36*drive)*rim*(.28+.72*volume);
-      return c;
+    uniform sampler2D uOptics,uBeams,uInterior;
+    // R is the transmitted share, G holds the concentrated reflections,
+    // B describes the strata encountered on the two segments of the ray.
+    vec3 pane(vec2 q,vec2 uv,vec2 edge,vec3 tint,vec3 source,float seed,float drive,out float clarity,out vec3 reflection){
+      vec2 footprint=fwidth(opticalUV)*${interiorSize}.;
+      float lod=clamp(log2(max(.5,max(footprint.x,footprint.y))),0.,1.6);
+      vec3 trace=textureLod(uInterior,opticalUV,lod).rgb;
+      float t=uv.y;
+      float path=-log(max(.026,trace.r));
+      float facetLight=trace.b-.48;
+      vec2 sheet=q/vec2(253.,314.)+vec2(seed,seed*4.);
+      vec3 front=texture2D(uOptics,sheet).rgb;
+      vec2 bend=vec2(.062*facetLight-.012*path,.036*trace.r);
+      vec3 inner=texture2D(uOptics,sheet+bend).rgb;
+      float split=trace.g;
+      float edgeRay=gauss(edge.y/.56)*(.4+.6*t)+gauss(edge.x/.58)*.32;
+      float slope=mix(.56,1.,smoothstep(0.,1.,t));
+      float exitLight=(.41+.59*t)*(.66+.34*trace.r);
+      float strength=.64+.46*drive;
+      vec3 transmission=exp(-vec3(1.68,.94,.52)*path);
+      vec3 col=tint*(.474+.23*slope+.30*facetLight+.074*(front.r-.5));
+      col+=source*(.066+.102*t+.044*(inner.b-.5)+.045*facetLight);
+      col+=source*transmission*(.143+.091*drive)*slope;
+      // One continuous reflection in the front wall, another behind it.
+      float glint=front.g*(.26+.74*t)+inner.g*inner.g*.6*exitLight;
+      vec3 beam=mix(source,vec3(.89,.99,1.),.38*lightMix.w);
+      reflection=beam*(split*(.23+.41*exitLight)+.27*glint)*strength;
+      // The lip reflects the shaft's long edges. Resolve the glint and
+      // its displaced darker twin at the current pixel footprint.
+      float lane=q.x/22.+seed*6.1;
+      float k=floor(lane),r=rand(vec2(k,seed));
+      float pos=(fract(lane)-.23-.48*r)*22.+.55*facetLight;
+      float pixel=max(.25,.55*fwidth(q.x));
+      float hair=gauss(pos/(.22+pixel))+.46*gauss((pos+1.41)/(.18+pixel));
+      float broken=smoothstep(.24,.74,front.b+.31*facetLight+.16*t);
+      float line=hair*min(1.,.53/pixel)*broken*(.1+.90*r);
+      reflection+=beam*line*(.28+.39*t);
+      float sparkle=smoothstep(.6,.93,inner.b)*smoothstep(.52,.79,front.b+.15*split);
+      reflection+=beam*sparkle*(.18+.26*trace.b);
+      col*=1.-.18*gauss((pos-.88)/(.48+pixel))*broken;
+      col+=vec3(.098,.154,.14)*smoothstep(.59,.91,t)*trace.b*lightMix.w;
+      col+=source*edgeRay*(.14+.32*drive)*(.55+front.g+trace.b);
+      col+=source*(.25+.44*drive)*gauss(length(edge)/1.1);
+      col+=vec3(.023,.021,-.007)*lightMix.w;
+      clarity=trace.r*(1.-split)*(.18+.42*(1.-trace.b));
+      float amount=.75+.25*smoothstep(.1,.46,drive);
+      reflection*=amount;
+      return col*amount;
     }
-
-    // Reflect the lower pane up the sides. Wide dark slabs interrupt the
-    // translucent wall, with a bright line only on the light-facing edge.
-    vec3 wall(vec2 uv,vec2 edge,vec3 glassColor,vec3 emitter,float seed,float drive,float side){
-      float ribs=n(vec2(uv.x*13.+seed*44.,seed*13.+.5*uv.y));
-      float cut=n(vec2(uv.x*42.+seed*27.,2.2*uv.y+.013*uTime));
-      float glint=pow(cut,10.)*smoothstep(.26,.66,ribs);
-      float spill=exp(-uv.y*9.)*(.24+.74*ribs);
-      float facing=mix(.423,.91,side);
-      vec3 c=glassColor*facing*(.23+.19*seed+.05*ribs);
-      c+=glassColor*(ribs-.47)*(.05+.06*side);
-      c*=.81+.19*smoothstep(.0,.11,uv.y);
-      c+=emitter*drive*(.14*spill+.21*glint*(.16+.84*spill));
-      float edgeLight=gauss(edge.x/.62)*(.35+.65*abs(2.*uv.x-1.));
-      c+=emitter*(.10+.58*drive*spill+.21*side)*edgeLight*(.36+.64*cut);
-      c+=emitter*drive*.16*gauss(edge.y/.95)*spill;
-      return c;
+    vec3 wall(vec2 q,vec2 uv,vec2 edge,vec3 tint,vec3 source,float seed,float drive,float side){
+      vec2 sheet=q/vec2(253.,314.)+vec2(seed,seed*4.);
+      vec3 film=texture2D(uOptics,sheet).rgb;
+      vec2 cell=q/vec2(21.,59.)+seed*13.;
+      cell.y+=rand(vec2(floor(cell.x),seed));
+      float slab=rand(floor(cell));
+      float reflected=gauss(uv.y*5.)*(.17+.83*film.b);
+      vec3 stone=mix(vec3(.095,.12,.141),tint*.31,.25+.31*side);
+      vec3 col=stone*(1.04+.21*seed+.02*side);
+      col+=tint*(.059*side+.061*(film.r-.5)+.047*(slab-.48));
+      float seam=gauss((fract(cell.y)-.5)/.008)*smoothstep(.64,.97,slab);
+      col+=source*(.072*seam+.23*film.g*film.g+.05*reflected)*(.16+.76*side)*(.47+drive);
+      float glint=gauss(edge.x/.42)*(.2+.75*film.b)*(.14+.29*drive+.41*reflected);
+      col+=source*glint*(.32+.62*side)*(.48+1.23*film.b);
+      col+=source*gauss(length(edge)/1.07)*.53*(.21+reflected);
+      return col;
     }
 
     void main(){
@@ -300,33 +483,59 @@ function vault(scene){
       edge/=max(.86,uHeight/1070.);
       vec3 tint=glass();
       vec3 source=mix(illumination(),vec3(.85,.962,1.),.24+.17*under);
-      vec3 c=under>.5?pane(q,faceUV,edge,tint,source,seed,drive)
-                       :wall(faceUV,edge,tint,source,seed,drive,side);
+      float clarity=0.;
+      vec3 reflection=vec3(0.);
+      vec3 c=under>.5?pane(q,faceUV,edge,tint,source,seed,drive,clarity,reflection)
+                       :wall(q,faceUV,edge,tint,source,seed,drive,side);
       // A soft volume between rows lifts the far silhouettes without
       // erasing the dark walls immediately in front of them.
       float day=lightMix.y+.7*lightMix.z;
       vec3 air=tint*(.64+.24*day)+source*(.09+.23*spill);
       float backlight=gauss(q.x/360.)*gauss((q.y+122.)/200.);
       float transmission=dot(lightMix,vec4(1.,.36,.48,.56));
-      c+=tint*(.059+.126*day+.14*spill);
-      c+=transmission*(source*.093+tint*.26)*backlight*(1.-.90*broad);
+      c+=tint*(.035+.126*day+.13*spill);
+      c+=transmission*(source*.046+tint*.19)*backlight*(1.-.95*broad);
       c*=1.-.105*broad*(1.-side)*(.88+.12*under);
-      c+=vec3(.052,.055,.032)*lightMix.x*(1.-under)*(.32+.68*seed);
-      c=mix(c,air,far*(.19+.28*spill));
+      c+=vec3(.085,.094,.047)*lightMix.x*(1.-under)*(.38+.62*seed);
+      c=mix(c,air,far*(.15+.19*spill));
       float flank=smoothstep(92.,302.,abs(q.x));
       c*=1.-.13*flank*(1.-under)*lightMix.x;
-      c+=radiance(p)*(.42+.15*under+.13*far-.18*broad+.44*flank)*(1.-.28*day);
+      c+=radiance(p)*(.23+.11*under+.076*far-.12*broad+.23*flank)*(1.-.28*day);
       c+=source*(.058+.15*seed)*halo+source*.043*lightMix.x*backlight;
       c+=vec3(.48,.25,.08)*halo*step(.903,seed);
       float fade=under>.5?1.:1.-smoothstep(.46,1.,faceUV.y);
       float fog=gauss((q.y+17.)/34.)*gauss(q.x/268.);
-      c+=tint*(.18+.38*far)*fog+source*.16*gauss((q.y+4.)/4.5);
+      c+=tint*(.14+.28*far)*fog+source*.16*gauss((q.y+4.)/4.5);
       fade*=1.-.47*gauss(q.x/96.)*(1.-smoothstep(127.,273.,p.y));
-      float alpha=(.51+.48*broad+.091*under+.048*seed)*fade*smoothstep(24.,154.,p.y);
+      float lightSide=smoothstep(87.,210.,q.x)*(1.-smoothstep(280.,412.,q.x));
+      float lowGlass=lightSide*smoothstep(-138.,-58.,q.y);
+      c+=tint*lowGlass*(.14+.32*seed)*(1.-under);
+      float layers=(1.-broad)*smoothstep(290.,341.,facet.z);
+      float lit=smoothstep(.025,.52,direct);
+      float shade=mix(.57,.99,lit);
+      c*=mix(1.,shade,layers*(1.-.48*under));
+      c+=source*layers*(.042+.056*seed)*lit*backlight;
+      c+=tint*far*.073*(1.-under);
+      float alpha=(.71+.26*broad+.12*under+.068*seed)*fade*smoothstep(24.,154.,p.y);
+      reflection*=(1.-.105*broad*.88)*(1.-far*(.15+.19*spill))*mix(1.,shade,layers*.52);
+      alpha*=1.-.12*lowGlass;
+      #ifdef UE_INTERIOR
+        gl_FragColor=vec4(reflection,clarity);
+        return;
+      #endif
+      #ifndef UE_BODY
+        c+=reflection;
+        alpha*=1.-.32*clarity;
+        vec3 L=texture2D(uBeams,.5+q/vec2(768.,448.)).rgb;
+        vec3 bounce=dayColors(vec3(.22,.41,.46),vec3(.2,.32,.45),vec3(.59,.29,.14))+vec3(.13,.31,.62)*lightMix.w;
+        vec3 key=L.r*mix(illumination(),vec3(1.),.9)+L.g*illumination()+L.b*bounce;
+        float visibility=mix(.38,1.,smoothstep(.13,.44,c.g));
+        c+=key*visibility*(.89+.02*sin(2.094395*uTime))*(1.-.44*day-.43*lightMix.x);
+      #endif
       alpha*=1.-smoothstep(382.,588.,abs(q.x));
       gl_FragColor=vec4(c,sat(alpha));
-    }`,{side:T.DoubleSide,transparent:true,depthWrite:false});
-  addCityMesh(scene,geo,mat,12);
+    }`,{transparent:true,depthWrite:false});
+  addCityMesh(scene,'Vault',geometry,mat,12);
   halos(scene,blocks);
 }
 
@@ -336,7 +545,7 @@ function halos(scene,blocks){
   const pos=[],uv=[],seedData=[];
   for(const [x,y,w,,ratio,d,seed] of blocks){
     if(w<19||d>406)continue;
-    const dx=(focus[0]-x)*(1-ratio),dy=(focus[1]-y)*(1-ratio);
+    const [dx,dy]=recede(x,y,ratio);
     const rx=.5*(w+Math.abs(dx-cityTilt*dy));
     const ry=Math.max(2.,.5*(dy+cityTilt*dx));
     for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
@@ -370,18 +579,18 @@ function halos(scene,blocks){
       float intensity=emission(data.x,spill);
       float volume=gauss(length(coord*vec2(1.45,.75)));
       float gleam=gauss((coord.y-.72)/.37)*gauss(coord.x*1.65);
-      float light=(.141*volume+.094*gleam)*intensity*(.28+.72*smoothstep(18.,76.,data.y));
+      float light=(.057*volume+.104*gleam)*intensity*(.28+.72*smoothstep(18.,76.,data.y));
       light*=1.-smoothstep(382.,588.,abs(q.x));
       gl_FragColor=vec4(mix(glass(),illumination(),.64),light);
     }`,{side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
-  addCityMesh(scene,geo,mat,13);
+  addCityMesh(scene,'Halos',geo,mat,13);
 }
 
 // Short, upright buildings occupy three terraces on the tilted floor.
 // Give the distant rows smaller footprints and more scattered light.
 function terraces(scene){
   const rng=sequence(70219);
-  const pos=[],uv=[],detail=[],indices=[];
+  const buildings=solids('detail');
   for(let row=0;row<3;row++){
     const span=246+row*18;
     const depth=396-row*67;
@@ -392,30 +601,16 @@ function terraces(scene){
       const seed=rng();
       const side=width*(.18+.31*rng())*Math.sign(-x);
       const back=-1.2-row*1.33;
-      const emit=(points,kind)=>{
-        const start=pos.length/3;
-        for(const [i,[a,b]] of points.entries()){
-          const u=x+a,v=base+b;
-          pos.push((u+cityTilt*v)*depth/focal,(-39.-v+cityTilt*u)*depth/focal,-depth);
-          uv.push(i===1||i===2?1:0,i>1?1:0);
-          detail.push(seed,row,kind,height);
-        }
-        indices.push(start,start+1,start+2,start,start+2,start+3);
-      };
       if(Math.abs(x)>8&&rng()>.13){
-        const edge=x<0?width:0;
-        emit([[edge,0],[edge+side,back],[edge+side,back-height],[edge,-height]],1);
-        emit([[0,-height],[width,-height],[width+side,back-height],[side,back-height]],2);
-        emit([[0,0],[width,0],[width,-height],[0,-height]],0);
+        const rim=(u,v,d)=>[tilted(u,v,d),tilted(u+width,v,d),
+          tilted(u+width,v-height,d),tilted(u,v-height,d)];
+        const rearDepth=depth+width*(.74+.55*seed)*depth/focal;
+        const wall=[seed,row,0,height],flank=[seed,row,1,height],roof=[seed,row,2,height];
+        buildings.prism(rim(x,base,depth),rim(x+side,base+back,rearDepth),wall,flank,wall,roof);
       }
       x+=width+1+rng()*4;
     }
   }
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  geo.setAttribute('detail',new T.Float32BufferAttribute(detail,4));
-  geo.setIndex(indices);
   const mat=shader(`
     attribute vec4 detail;
     varying vec4 block;
@@ -459,8 +654,8 @@ function terraces(scene){
       c+=illumination()*(.13*mist+.11*focus)*(.48+.52*lightMix.x);
       float alpha=(.63+.155*row)*(1.-smoothstep(146.,278.,abs(axis.x)));
       gl_FragColor=vec4(c,alpha);
-    }`,{side:T.DoubleSide,transparent:true,depthWrite:false});
-  addCityMesh(scene,geo,mat,14);
+    }`,{transparent:true,depthWrite:false});
+  addCityMesh(scene,'Terraces',buildings.geometry(),mat,14);
 }
 
 
@@ -506,11 +701,12 @@ function sparks(scene){
       vec3 color=mix(vec3(1.,.38,.05),vec3(1.,.86,.85),white);
       gl_FragColor=vec4(color,1.35*energy*gauss(coord.x*1.48)*pow(1.-coord.y,2.));
     }`,{side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
-  addCityMesh(scene,geo,mat,15).frustumCulled=false;
+  addCityMesh(scene,'Sparks',geo,mat,15).frustumCulled=false;
 }
 
 export function xuanfang(scene){
   sky(scene);
+  causeway(scene);
   vault(scene);
   terraces(scene);
   sparks(scene);

@@ -1,0 +1,9 @@
+/Saved/
+/DerivedDataCache/
+/Intermediate/
+/Binaries/
+/.vs/
+*.sln
+/SourceArt/*
+!/SourceArt/Valley-Debris.blend
+__pycache__/

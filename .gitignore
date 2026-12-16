@@ -22,3 +22,7 @@ outputs/WuwaLogin-Scenes/
 outputs/WuwaLogin-Multi/
 outputs/WuwaLogin-[0-9]*/
 outputs/WuwaLogin-[0-9]*.zip
+# Local Unreal MCP transcripts and intermediate prism frames
+/outputs/*-MCP*.json
+/outputs/*-MCP-Session.log
+/outputs/Prisms/

@@ -1,18 +1,18 @@
 # WuWaLogin
 
-![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![Version](https://img.shields.io/badge/version-1.4.6-525866?style=flat-square)](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.6/WuwaLogin-win-x64.zip)
+![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![Repository build](https://img.shields.io/badge/repository_build-1.4.9-525866?style=flat-square)](./outputs/WuwaLogin-win-x64.zip)
 
 [简体中文](./README.md) · **English**
 
 WuWaLogin brings three landscapes inspired by the *Wuthering Waves* login screens to your Windows desktop. Watch the tide roll across Rinascita’s snowy shores, follow the fragments above Lahai-Roi, or see the lights of Xuanfang change at dusk. Each scene renders locally in real time on one or more monitors.
 
-**[Download the portable Windows x64 build](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.6/WuwaLogin-win-x64.zip)** · [Releases](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases) · [Camera demo](#lahai-roi-camera-demo)
+**[Download the portable Windows x64 build from main](https://github.com/Xarmian10/Wuthering-wave-login-desktop/raw/refs/heads/main/outputs/WuwaLogin-win-x64.zip)** · [Releases](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases) · [Technology stack](#technology-stack) · [Camera demo](#lahai-roi-camera-demo)
 
-[![Rinascita’s vortex and tides](./previews/rinascita.jpg)](./outputs/Rinascita.mp4) | [![Lahai-Roi’s ring above the snowfields](./previews/night.jpg)](./outputs/Lahai-Roi.mp4) | [![Xuanfang’s suspended towers](./previews/xuanfang.jpg)](./outputs/Xuanfang.mp4)
+[![Rinascita’s vortex and tides](./previews/rinascita.jpg)](./outputs/Rinascita.mp4) | [![Lahai-Roi’s ring above the snowfields](./previews/night.jpg)](./outputs/Lahai-Roi.mp4) | [![Xuanfang’s suspended towers](./previews/xuanfang.jpg)](./outputs/Xuanfang-Crystal.mp4)
 :---: | :---: | :---:
-[Rinascita](./outputs/Rinascita-lighting.jpg) | [Lahai-Roi](./outputs/Lahai-Roi-lighting.jpg) | [Xuanfang](./outputs/Xuanfang-lighting.jpg)
+[Rinascita](./outputs/Rinascita-lighting.jpg) | [Lahai-Roi](./outputs/Lahai-Roi-lighting.jpg) | [Xuanfang](./outputs/Xuanfang-Crystal-Six.jpg)
 
-Select an image to watch a clip or a scene name to compare all four lighting periods. Xuanfang also has a [12-second dawn clip at normal speed](./outputs/Xuanfang-dawn.mp4) and a [dawn comparison](./outputs/Xuanfang-dawn-comparison.jpg) with the earlier build above the new one.
+Select an image to watch a clip or a scene name to compare lighting. Xuanfang adds two selectable transitions, first light (破晓) and blue hour (暮蓝), to the four daily periods. [Compare glass refraction and distant columns](./outputs/Xuanfang-Crystal.jpg).
 
 ## Get started
 
@@ -26,6 +26,7 @@ Select an image to watch a clip or a scene name to compare all four lighting per
 ## Customize your wallpaper
 
 - **Scenes** — Adjust vortex speed, tide period, and wave patterns in Rinascita. Tune the grid crest, brightness, and speed in Lahai-Roi. In Xuanfang, lighting changes across the buildings, sky, and lake together.
+- **Daily rotation** — In v1.4.7 and later, select 每日轮换 beside the scene menu to keep today's scene and switch at midnight Beijing time (UTC+8). The order is Rinascita → Lahai-Roi → Xuanfang → Rinascita. Choosing a scene manually resets today's starting point. Turning rotation off keeps the current scene.
 - **Lighting** — Each scene remembers its own fixed period, daily schedule (真实日照时间), or continuous cycle. The default schedule starts dawn at 06:35, day at 08:00, dusk at 17:30, and night at 18:05 (UTC+8).
 - **Displays** — Choose 24, 30, or 60 FPS. The default is 30 FPS. Each display has a rendering cap of 1080p, 1440p, or 4K. All displays (全部屏幕) follows monitors as they connect and disconnect.
 - **Shortcuts** — In the preview, press `S` for settings, `Esc` to close them, and Space to pause or resume. Use `1`–`4` for fixed lighting, `0` for the schedule, and `5` to cycle.
@@ -54,9 +55,18 @@ This early interactive prototype is optional. The desktop app uses a fixed camer
 
 ## Technology stack
 
-- **Blender, Python, and NumPy** generate the mountain and shore meshes, lay out UVs, and bake snow and rock detail into textures offline. The app ships with the exported GLB and textures.
-- **Three.js, WebGL 2, and GLSL** render the lighting cycle, star clouds, suspended glass, snow highlights, and ripples. A mirrored camera captures lake reflections.
-- **C#, .NET Framework 4.8, WinForms, and WebView2** handle desktop integration, the tray, monitors, visibility detection, and launch at sign-in. Node.js and esbuild bundle the frontend.
+Blender and Unreal Engine are scene authoring tools. The bundled meshes and baked textures let you run the wallpaper or build the desktop app from source without installing either editor.
+
+| Stage | Tools | Role |
+| --- | --- | --- |
+| Modeling | [Blender, Python, NumPy](./tools/blender/) | Build a continuous shore and lakebed, model debris, aurora curtains and columns, unwrap UVs and export GLB meshes. |
+| Materials and lighting | [Unreal Engine 5.9, HLSL](./Unreal/Valley/README.md) | Preview three levels, capture terrain lighting at four times of day and bake glass refraction and internal reflections for each of Xuanfang’s 304 suspended columns. |
+| Editor automation | [Unreal MCP, Python, Node.js](./Unreal/Valley/Tools/mcp.mjs) | Import assets, build material graphs, capture reflections and render 4K previews through a local MCP server. |
+| Real-time rendering | [Three.js, WebGL 2, GLSL](./src/main.js) | Blend lighting, compute column occlusion, snow highlights, tides and water refraction, and render reflections with a mirrored camera. |
+| Desktop integration | [C#, .NET Framework 4.8, WinForms, WebView2](./desktop/) | Host the wallpaper on Windows, manage monitors and tray controls, pause covered displays and handle launch at sign-in. |
+| Build and previews | [Node.js, esbuild](./build.mjs), PowerShell, FFmpeg | Bundle desktop resources and generate preview images and videos. |
+
+[UE project and baking guide](./Unreal/Valley/README.md) · [Shore comparison](./outputs/Snow-scenes.jpg) · [15-second preview](./outputs/Snow-wallpaper.mp4)
 
 ## Build from source
 

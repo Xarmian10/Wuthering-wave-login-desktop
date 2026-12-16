@@ -1,9 +1,40 @@
 import {waveSettings} from './wave.js';
 export const names=['dawn','day','dusk','night'];
 export const labels=['清晨','白天','黄昏','夜晚'];
-export const worlds=['lahai','xuanfang','rinascita'];
+// Twilight studies are intermediate light balances for Xuanfang.
+// The four user-defined start times remain the shared clock anchors.
+export const twilight={
+  firstLight:{label:'破晓',name:'dawn',weights:[.46,0,0,.54]},
+  afterglow:{label:'暮蓝',name:'night',weights:[0,0,.34,.66]}
+};
+export const worlds=['rinascita','lahai','xuanfang'];
+const dayMs=86400000,beijingOffset=8*3600000;
+export const beijingDay=now=>Math.floor((now+beijingOffset)/dayMs);
+export const nextBeijingMidnight=now=>(beijingDay(now)+1)*dayMs-beijingOffset;
+// Each view derives today's scene from the same manual selection, including
+// newly attached displays and views that slept through several midnights.
+export function worldAt({world,worldDay},now){
+  if(worldDay==null)return world;
+  const index=worlds.indexOf(world)+beijingDay(now)-worldDay;
+  return worlds[((index%worlds.length)+worlds.length)%worlds.length];
+}
 export const posterFor=(world,name)=>world==='lahai'?name:name==='night'?world:world+'-'+name;
-export const posterNames=worlds.flatMap(world=>names.map(name=>posterFor(world,name)));
+export const xuanPeriods=[...names,...Object.keys(twilight)];
+export const posterNames=worlds.flatMap(world=>(world==='xuanfang'?xuanPeriods:names).map(name=>posterFor(world,name)));
+// Factor the common night and dawn/dusk shares out of a still blend.
+// At either intermediate stop only its own rendered frame is visible.
+export function stillMix(world,weights){
+  if(world!=='xuanfang')return weights;
+  const result=weights.slice();
+  for(const {weights:balance} of Object.values(twilight)){
+    const i=balance[0]>0 ? 0 : 2;
+    const share=Math.min(result[i]/balance[i],result[3]/balance[3]);
+    result[i]=Math.max(0,result[i]-share*balance[i]);
+    result[3]=Math.max(0,result[3]-share*balance[3]);
+    result.push(share);
+  }
+  return result;
+}
 export const defaultTide={period:12.4,power:100,style:'combined'};
 export const defaultVortexSpeed=15;
 export const vortexCoreRate=.205; // radians per second at 100%
@@ -26,6 +57,7 @@ export function valid(times){
 // Fixed UTC+8, independent of the computer's time zone.
 export function sample(prefs,now){
   const {mode,times,minutes,epoch}=prefs;
+  if(Object.hasOwn(twilight,mode))return {...twilight[mode],weights:twilight[mode].weights.slice(),phase:mode};
   const fixed=names.indexOf(mode);
   if(fixed>=0)return {name:mode,weights:names.map(n=>+(n===mode))};
   const loop=mode==='loop';
@@ -40,11 +72,20 @@ export function sample(prefs,now){
   const elapsed=(position-starts[i]+span)%span;
   const blend=loop?Math.min(span*.085,duration*.65):Math.min(20,duration*.5);
   const x=Math.min(1,elapsed/blend);
-  const t=x*x*(3-2*x);
+  const ease=v=>v*v*(3-2*v);
+  let t=ease(x),phase;
+  if(prefs.world==='xuanfang'&&(i===0||i===3)&&x<1){
+    const key=i===0?'firstLight':'afterglow';
+    const mid=twilight[key].weights[i];
+    if(x<.4)t=mid*ease(x/.4);
+    else if(x<=.6)t=mid;
+    else t=mid+(1-mid)*ease((x-.6)/.4);
+    if(x>=.25&&x<=.75)phase=key;
+  }
   const weights=[0,0,0,0];
   weights[i]=t;
   weights[(i+3)%4]=1-t;
-  return {name:names[i],weights};
+  return {name:names[i],weights,phase};
 }
 
 // Palettes are in display space, matching the original custom shaders.
@@ -60,9 +101,10 @@ export const palettes=ramps.map(row=>row.split(' ').map(hex=>hex.match(/../g).ma
 export function settings(input){
   const vortex=input?.vortex;
   return {mode:[...names,'auto','loop'].includes(input?.mode)?input.mode:'auto',
-    xuanMode:[...names,'auto','loop'].includes(input?.xuanMode)?input.xuanMode:'night',
+    xuanMode:[...names,...Object.keys(twilight),'auto','loop'].includes(input?.xuanMode)?input.xuanMode:'night',
     rinaMode:[...names,'auto','loop'].includes(input?.rinaMode)?input.rinaMode:'night',
     world:worlds.includes(input?.world)?input.world:'lahai',
+    worldDay:Number.isInteger(input?.worldDay)&&Math.abs(input.worldDay)<=100000000?input.worldDay:null,
     resolution:[1080,1440,2160].includes(input?.resolution)?input.resolution:2160,
     vortex:{
       speed:Number.isFinite(vortex?.speed)?Math.min(100,Math.max(0,Math.round(vortex.speed))):defaultVortexSpeed,
