@@ -28,7 +28,7 @@ if($Test){
 }
 if(Test-Path 'desktop\使用说明.txt'){Copy-Item 'desktop\使用说明.txt' $out}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip=[IO.Compression.ZipArchive]::new([IO.File]::Create((Join-Path $PWD 'outputs\WuwaLogin-win-x64.zip')),[IO.Compression.ZipArchiveMode]::Create)
+$zip=[IO.Compression.ZipArchive]::new([IO.File]::Create((Join-Path $PWD 'outputs\WuwaLogin-1.4.x-win-x64.zip')),[IO.Compression.ZipArchiveMode]::Create)
 try{
     foreach($file in @('WuwaLogin.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll',
         'WebView2Loader.dll','LICENSES.txt','WebView2-LICENSE.txt','WebView2-NOTICE.txt','使用说明.txt')){

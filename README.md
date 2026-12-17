@@ -1,12 +1,49 @@
 # Wuthering Wave Login Desktop / 鸣潮登录界面壁纸
 
-![Windows x64](https://img.shields.io/badge/Windows_10_%2F_11-x64-0078D4?style=flat-square) ![WebView2](https://img.shields.io/badge/WebView2-WebGL_2-137D72?style=flat-square) [![仓库版本](https://img.shields.io/badge/仓库版本-1.4.9-525866?style=flat-square)](./outputs/WuwaLogin-win-x64.zip)
+![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square) [![原生版](https://img.shields.io/badge/Diligent_D3D11-2.0.5-137D72?style=flat-square)](./native/README.md)
 
 **简体中文** · [English](./README.en.md)
 
-WuWaLogin 是一款以《鸣潮》登录画面为灵感的 Windows 动态壁纸。看黎娜西塔的潮水漫过雪岸、拉海洛的碎星划过山谷，或让玄方的灯光随昼夜变化。三个场景都在本机实时渲染，支持单屏和多屏。
+WuWaLogin 是一款以《鸣潮》登录画面为灵感的 Windows 动态壁纸。三个场景共用[山谷模型](./src/terrain/valley.glb)，各自拥有独立的天空、材质和光照。支持单屏、多屏、每日轮换和按北京时间切换光照。
 
-**[下载 Windows x64 便携包（仓库版）](https://github.com/Xarmian10/Wuthering-wave-login-desktop/raw/refs/heads/main/outputs/WuwaLogin-win-x64.zip)** · [发行记录](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases) · [技术栈](#技术栈) · [拉海洛镜头示例](#拉海洛镜头示例)
+**[下载 2.0.5 原生版 · Windows x64](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v2.0.5/WuwaLogin-win-x64.zip)** · [仓库直链](https://github.com/Xarmian10/Wuthering-wave-login-desktop/raw/refs/heads/main/outputs/WuwaLogin-win-x64.zip) · [下载 1.4.9 经典版](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases/download/v1.4.9/WuwaLogin-win-x64.zip) · [发行记录](https://github.com/Xarmian10/Wuthering-wave-login-desktop/releases)
+
+| 黎娜西塔 · 夜晚 | 拉海洛 · 白天 | 玄方 · 白天 |
+| :---: | :---: | :---: |
+| [![夜空与湖面倒影](./previews/v2.0.5/rinascita.jpg)](./previews/v2.0.5/rinascita.jpg) | [![碎星与雪岸](./previews/v2.0.5/lahai-roi.jpg)](./previews/v2.0.5/lahai-roi.jpg) | [![倒悬柱阵与山谷](./previews/v2.0.5/xuanfang.jpg)](./previews/v2.0.5/xuanfang.jpg) |
+
+上图为 2.0.5 实际渲染画面。点击查看 1920 × 1080 大图。
+
+## 1.4.x 和 2.0.x 怎么选
+
+日常常驻桌面、使用核显或多屏时，建议先试 **2.0.5**。如果你更喜欢原版的水边白浪、碎星运动和柱阵灯光节奏，建议保留 **1.4.9**。两个版本可以分目录保存，切换前先从托盘退出正在运行的版本。
+
+下表以 1.4.9 和 2.0.5 为准。两个版本均采用固定镜头，主要区别在于每帧需要重新绘制哪些内容。
+
+| 对比项 | 1.4.x · 经典版 | 2.0.x · 原生版 |
+| --- | --- | --- |
+| 桌面与渲染 | C#、.NET Framework 4.8、WinForms。WebView2 持续运行 Three.js，通过 WebGL 2 和 GLSL 绘制场景。 | C++20、Win32、Diligent Engine 2.5.6。Direct3D 11 和 HLSL 绘制壁纸。WebView2 复用旧版设置面板，应用后释放。 |
+| 地形、光照和倒影 | 运行时绘制山谷网格，混合烘焙光照，镜像相机重绘水面可见的场景。 | 构建时用原场景生成 14 组 4K 背景及对应倒影。运行时混合时段，实时计算水面折射、反射和波纹。4K 档的水域与地形遮罩仍为 1080p。 |
+| 黎娜西塔 | 实时绘制漩涡、星尘、双层极光、潮水和岸边白浪。 | 从 2.0.3 起复用原版天空网格，极光和漩涡同步映入湖面。白浪形状和消散过程采用近似算法。 |
+| 拉海洛 | 天空、碎星和流星随场景实时绘制。 | 远处碎星随背景固定。两颗流星分别以 18 秒、27 秒为周期划过，网格波浪仍可调整。 |
+| 玄方 | 实时绘制柱阵，结合逐柱烘焙的玻璃折射与内部反射。可选六种光照，日照表设四个起点。 | 柱阵外观随背景切换，水面和灯光实时变化，灯光节奏有差异。真实日照支持按顺序配置全部六个起点。 |
+| 多屏与节能 | 各屏独立绘制，完全遮挡时停绘。WebGL 2 不可用时切换为静帧混合。 | 各屏共享设备与贴图，独立输出。完全遮挡时停绘，剩余可见面积在 10% 以内时限至 8 FPS。屏幕编号跟随 Windows。 |
+
+2.0.4 统一了玄方的近岸与远坡材质配色，移除白天闪点，并修复壁纸被 Windows 背景层遮住的问题。2.0.5 将同样的配色原则应用到黎娜西塔和拉海洛，保留受光、遮挡和水线湿润造成的明暗差异。查看四时段对比图 [黎娜西塔](./previews/v2.0.5/Rinascita-Compare.jpg) · [拉海洛](./previews/v2.0.5/Lahai-Roi-Compare.jpg)（左为 2.0.4，右为 2.0.5）。
+
+### 同条件性能实测
+
+以下是 **1.4.9 → 2.0.3** 的两轮均值。测试使用 Intel Arc 核显、单屏 2560 × 1440、内部 1920 × 1080、夜晚、默认特效及 30 FPS，设置窗口已关闭。两代渲染效果有差异，数据仅代表所测版本和设备。2.0.5 尚未按这套条件复测。
+
+| 场景 | CPU 全机占比 | GPU 3D 忙碌率 | 私有提交内存 MiB | 共享显存 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 黎娜西塔 | 0.527% → 0.084% | 34.77% → 13.91% | 815.1 → 114.4 | 586.4 → 96.6 |
+| 拉海洛 | 0.577% → 0.037% | 39.14% → 7.40% | 840.1 → 119.7 | 590.1 → 101.2 |
+| 玄方 | 0.545% → 0.070% | 29.36% → 6.82% | 837.6 → 118.9 | 632.1 → 101.2 |
+
+[测试方法、实际帧率和私有工作集](./outputs/Benchmark-1.4.9-2.0.2-2.0.3/report.md) · [bgfx 与 Diligent 原型对照](./prototypes/xuanfang/RESULTS.md) · [原生版技术说明](./native/README.md)
+
+## 1.4.x 动态演示
 
 [![黎娜西塔的漩涡与潮汐](./previews/rinascita.jpg)](./outputs/Rinascita.mp4) | [![拉海洛的星环与雪山](./previews/night.jpg)](./outputs/Lahai-Roi.mp4) | [![玄方的倒悬方阵](./previews/xuanfang.jpg)](./outputs/Xuanfang-Crystal.mp4)
 :---: | :---: | :---:
@@ -21,7 +58,9 @@ WuWaLogin 是一款以《鸣潮》登录画面为灵感的 Windows 动态壁纸�
 3. 点击「应用」。双击托盘中的「鳴」字图标重新打开设置，右键可停止壁纸或退出。
 
 > [!NOTE]
-> 需要 Windows 10 22H2 或 Windows 11 x64、.NET Framework 4.8 和 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。场景和材质已内置，请保留同目录的三个 DLL。WebGL 2 不可用时，程序会用静帧呈现昼夜变化。
+> 两版均面向 Windows 10 22H2 或 Windows 11 x64，设置页需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。2.0.x 需要 Direct3D 11，请保留同目录下的 `assets` 和 `GraphicsEngineD3D11.dll`。1.4.x 需要 .NET Framework 4.8 和包内三个 DLL。
+
+两个版本分别保存设置。2.0.x 使用 `%LOCALAPPDATA%\WuwaLogin\Native2\settings.ini`，1.4.x 使用 `%LOCALAPPDATA%\WuwaLogin\WebView2`。首次进入新版时重新选择屏幕和场景。两版共用开机自启项，请在希望随系统启动的版本中勾选并应用。详见[使用说明](./native/使用说明.txt)。
 
 ## 调整壁纸
 
@@ -29,23 +68,9 @@ WuWaLogin 是一款以《鸣潮》登录画面为灵感的 Windows 动态壁纸�
 - **每日轮换**　从 v1.4.7 起，点击场景菜单右侧的「每日轮换」，以当前场景为起点，每天北京时间 00:00 按黎娜西塔 → 拉海洛 → 玄方 → 黎娜西塔的顺序切换。手动选景会更新当天的起点，关闭轮换会保留当前场景。
 - **光照**　每个场景独立记忆固定时段、真实日照时间或循环播放。默认按 UTC+8 的 06:35、08:00、17:30、18:05 切换晨光、白天、黄昏和夜晚。
 - **显示**　可选 24、30、60 FPS，默认 30 FPS。1080p、1440p 和 4K 是每块屏幕的渲染上限。选择「全部屏幕」后，程序会跟随显示器接入和断开。
-- **快捷键**　在预览窗口按 `S` 打开设置，`Esc` 关闭设置，空格暂停或继续。`1`–`4` 选择时段，`0` 恢复自动切换，`5` 循环播放。
-
-## 内存、显存与性能
-
-> [!IMPORTANT]
-> 动态壁纸会持续占用一定的系统内存和显存。WebView2、地形网格、高清贴图和渲染缓冲区都会占用资源。每块屏幕独立绘制，4K 和多屏模式的开销更高。集成显卡或内存紧张时，建议先选**单屏、1080p、30 FPS**。
-
-| 运行状态 | 程序如何控制开销 |
-| --- | --- |
-| 桌面可见 | 每屏按实际像素和分辨率上限缩放，按所选帧率绘制。湖面倒影使用较小的画布，16∶9 时最高为 1280 × 720。玄方和拉海洛只绘制水面会采样的区域。 |
-| 桌面被遮挡 | 普通窗口盖满某屏工作区时，该屏停绘，其他可见屏幕继续播放。透明悬浮窗会被跳过。锁屏、息屏或系统休眠时全部停绘。 |
-| 桌面重新露出 | 画面按当前时间继续，手动暂停状态保留。停绘期间场景资源仍驻留，主要节省 GPU 绘制开销。 |
-| 加载或切换场景 | 按需读取内置素材，三个场景复用地形和雪岩贴图。切换时释放上一场景的天空网格和专用材质。后备模式只保留当前参与光照混合的静帧。 |
-
-想降低显存占用，优先减少运行屏幕数量或调低分辨率上限。想降低 GPU 负载，可以把帧率调到 24 FPS。分辨率上限控制画布大小，原始地形贴图保持原有精度。
-
-设置保存在 `%LOCALAPPDATA%\WuwaLogin\WebView2`。开机自启默认关闭，移动程序目录前请先关闭自启，在新目录重新开启。
+- **玄方六时段**　2.0.x 的日照表还包括 06:15 破晓和 17:50 暮蓝，六个起点可独立调整。
+- **快捷键**　在预览中按 `S` 打开设置，空格暂停或继续。2.0.x 可按 `F` 切换全屏。1.4.x 可用 `1`–`4` 选择时段，`0` 恢复自动切换，`5` 循环播放。
+- **降低开销**　建议从单屏、1080p、30 FPS 开始。降低帧率可减轻 GPU 负载，减少显示器数量或调低分辨率上限可节省显存。遮挡停绘时场景资源仍驻留，以便快速恢复。
 
 ## 拉海洛镜头示例
 
@@ -55,31 +80,45 @@ WuWaLogin 是一款以《鸣潮》登录画面为灵感的 Windows 动态壁纸�
 
 ## 技术栈
 
-Blender 和 Unreal Engine 用于制作场景。便携包内置了模型和烘焙贴图，运行壁纸或使用现有素材构建桌面版时都无需安装这两款编辑器。
+Blender 和 Unreal Engine 用于制作场景。仓库提供模型和烘焙贴图，运行便携包或使用现有素材构建桌面版时都无需安装这两款编辑器。
 
 | 环节 | 技术 | 用途 |
 | --- | --- | --- |
 | 场景建模 | [Blender、Python、NumPy](./tools/blender/) | 生成连续的雪岸与湖床，制作陨石、极光帘和倒悬柱阵，展开 UV 并导出 GLB。 |
 | 材质与光照 | [Unreal Engine 5.9、HLSL](./Unreal/Valley/README.md) | 在三个关卡中预览材质，采集四个时段的地形光照。玄方按 304 根悬柱各自的几何形状烘焙玻璃折射和内部反射。 |
 | 编辑器自动化 | [Unreal MCP、Python、Node.js](./Unreal/Valley/Tools/mcp.mjs) | 通过本机 MCP 服务导入网格和贴图、生成材质节点、采集倒影并输出 4K 预览。 |
-| 壁纸实时渲染 | [Three.js、WebGL 2、GLSL](./src/main.js) | 混合烘焙光照，计算柱群遮挡、雪面反光、潮汐和湖水折射，用镜像相机绘制倒影。 |
-| 桌面集成 | [C#、.NET Framework 4.8、WinForms、WebView2](./desktop/) | 将壁纸挂载到 Windows 桌面，管理托盘、多屏显示、遮挡停绘和登录自启。 |
+| 2.0.x 原生渲染 | [C++20、Win32、Diligent、D3D11、HLSL](./native/) | 生成固定镜头素材，再由原生程序绘制动态天空、水面和特效，按屏幕调度。 |
+| 1.4.x 实时渲染 | [Three.js、WebGL 2、GLSL](./src/main.js) | 混合烘焙光照，计算柱群遮挡、雪面反光、潮汐和湖水折射，用镜像相机绘制倒影。 |
+| 1.4.x 桌面集成 | [C#、.NET Framework 4.8、WinForms、WebView2](./desktop/) | 将壁纸挂载到 Windows 桌面，管理托盘、多屏显示、遮挡停绘和登录自启。 |
 | 构建与预览 | [Node.js、esbuild](./build.mjs)、PowerShell、FFmpeg | 打包前端与桌面资源，生成预览图和演示视频。 |
 
 [UE 工程与烘焙步骤](./Unreal/Valley/README.md) · [雪岸光照对比](./outputs/Snow-scenes.jpg) · [15 秒演示](./outputs/Snow-wallpaper.mp4)
 
 ## 从源码构建
 
+### 2.0.x
+
+使用 Windows x64、VS 2022 Community 的 C++ 工具、Windows SDK、PowerShell 7、Node.js 24.2+、Python 3 和支持 WebGL 2 的 Chrome。详见[构建与测试](./native/README.md)。
+
+```powershell
+npm.cmd ci
+pwsh -NoProfile -File native/build.ps1 -Bake -Test
+npm.cmd run package:native
+```
+
+原生版输出至 `outputs/WuwaLogin-2.0.5/`，打包命令更新仓库便携包 `outputs/WuwaLogin-win-x64.zip`。
+
+### 1.4.x
+
 在 Windows x64 上安装 Node.js 24.2+、PowerShell 7 和 .NET Framework 4.8。首次构建会从 NuGet 获取 WebView2 SDK。场景测试使用本机 Chrome，可通过 `CHROME` 指定路径。
 
 ```powershell
 npm.cmd ci
-npm.cmd run build
 npm.cmd test
 pwsh -File desktop/build.ps1 -Test
 ```
 
-桌面程序输出至 `outputs/WuwaLogin/`，便携包输出至 `outputs/WuwaLogin-win-x64.zip`。`-Test` 使用独立配置和模拟双屏测试桌面程序。
+桌面程序输出至 `outputs/WuwaLogin/`，便携包输出至 `outputs/WuwaLogin-1.4.x-win-x64.zip`。`-Test` 使用独立配置和模拟双屏测试桌面程序。
 
 [渲染与场景笔记](./docs/rendering.md) · [依赖许可](./LICENSES.txt) · [反馈问题](https://github.com/Xarmian10/Wuthering-wave-login-desktop/issues)
 

@@ -61,6 +61,76 @@ const fragment=`
   }
   uniform float tier,crestV;
 
+  // One snow and rock palette across the basin. Direct daylight is warmer
+  // than sky fill, and follows the same light direction on both meshes.
+  vec3 xuanRock(){
+    return dayColors(vec3(.055,.083,.097),vec3(.091,.192,.28),vec3(.138,.108,.164))+lightMix.w*vec3(.037,.052,.092);
+  }
+  vec3 xuanSnow(){
+    return dayColors(vec3(.58,.703,.825),vec3(.645,.839,.97),vec3(.92,.655,.568))+lightMix.w*vec3(.22,.33,.53);
+  }
+  vec3 xuanSource(){
+    return dayColors(vec3(.782,.944,1.),vec3(.74,.935,1.),vec3(1.,.697,.452))+lightMix.w*vec3(.34,.55,.96);
+  }
+  vec3 xuanSun(vec3 normal,float snow){
+    float direct=max(0.,dot(normal,normalize(vec3(-.758,.602,.253))));
+    float shadow=smoothstep(.82,1.07,valleyLight(world));
+    return vec3(1.,.943,.825)*lightMix.y*direct*shadow*(.034+.104*snow);
+  }
+  // Both the Basin and the ridges use the same response to rock, ice and light.
+  // Their mesh attributes encode different things, so convert them before shading.
+  vec3 lahaiRock(float level,float glint){
+    return mix(basalt*.62,shadeIce,sat(.116+.88*level))+snowLight*glint;
+  }
+  vec3 lahaiSnow(float exposure,float diffuse,float reliefLight,vec3 bounce){
+    vec3 ice=mix(shadeIce,snowLight,sat(exposure))*diffuse+bounce;
+    ice-=max(ice-.90,vec3(0.))*.61;
+    return ice+snowLight*(.28+.11*lightMix.y)*reliefLight;
+  }
+  vec3 rinaGround(float snow,float facet,float cavity,float rockRelief,float snowRelief,
+                  float sun,float nearSlope,float crest,float shoreLight){
+    vec3 ray=world-vec3(0.,.71,-5.);
+    float d=length(ray.xz),side=ray.x/d,height=ray.y/d;
+    float east=smoothstep(-.16,.60,side),valley=gauss(side/.34);
+    float exposure=smoothstep(.015,.26,height);
+    float beam=gauss((side-.59)/.35)*gauss((height-.173)/.092);
+    float mist=gauss(side/.42)*gauss((height-.03)/.146);
+    float wet=sat(.49+.38*facet+.28*cavity+.23*rockRelief);
+    float shine=snow*(.72+.24*wet+.16*snowRelief);
+    vec3 rock=mix(vec3(.029,.05,.071),vec3(.129,.198,.248),wet);
+    vec3 ice=mix(vec3(.086,.148,.176),vec3(.223,.30,.335),.54+.34*wet+.54*snowRelief);
+    vec3 color=mix(rock,ice,shine);
+    color*=1.-.25*exposure;
+    float bankFog=gauss((height-.156)/.065)*gauss((side-.72)/.25);
+    color+=vec3(.25,.275,.293)*bankFog*(.38+.63*wet);
+    color+=vec3(.39,.379,.337)*beam*(.25+.75*shine)*(.44+.78*wet);
+    color+=vec3(.073,.135,.196)*gauss(side/.56)*(.6+.4*wet);
+    color=mix(color,vec3(.634,.731,.81),mist*(.46+.33*nearSlope));
+    color+=vec3(.021,.040,.051)*nearSlope*shine;
+    color+=vec3(.041,.062,.07)*exposure*(1.-smoothstep(-.4,.15,side));
+    // Cool reflected light from the night disk reaches the valley first.
+    vec3 moonlit=color*vec3(.72,.745,.91)+vec3(.026,.049,.145)*(.36+.64*valley)*(.54+.46*wet);
+    moonlit-=vec3(.061,.05,.034)*mist;
+    moonlit+=vec3(.097,.149,.255)*shoreLight*shine;
+    if(lightMix.w==1.)return moonlit;
+    vec3 rockSky=dayColors(vec3(.092,.115,.176),vec3(.068,.137,.166),vec3(.137,.124,.167));
+    vec3 iceSky=dayColors(vec3(.325,.406,.536),vec3(.398,.555,.621),vec3(.501,.416,.412));
+    vec3 key=dayColors(vec3(.54,.631,.87),vec3(.983,.952,.78),vec3(1.,.616,.342));
+    float slope=sat(.24+.54*sun+.29*wet+.51*facet+.29*cavity);
+    float rim=gauss((side-.61)/.36)*(.26+.74*exposure);
+    float litFace=(.09+.18*east+.23*rim)*(.26+.74*slope)+.38*beam;
+    float shadow=.48+.6*wet+.24*slope+.5*mix(rockRelief,snowRelief,snow);
+    vec3 lit=mix(rockSky,iceSky,sat(shine))*shadow;
+    lit+=key*litFace*(.13+.73*shine)*(.61+.42*wet);
+    lit+=key*(.06+.13*crest)*exposure*slope;
+    lit+=iceSky*valley*.16;
+    lit+=key*shoreLight*(.06+.49*shine);
+    vec3 fog=dayColors(vec3(.72,.78,.91),vec3(.86,.917,.88),vec3(.976,.756,.557));
+    lit=mix(lit,fog,(.39+.32*nearSlope)*mist+.21*bankFog);
+    lit=mix(lit,color*(1.-lightMix.w),.29);
+    float peak=max(lit.r,max(lit.g,lit.b)),over=max(0.,peak-.76);
+    return moonlit*lightMix.w+lit*(1.-over*over/((.26+over)*max(.01,peak)));
+  }
   // RGB stores snow coverage, facet lighting and small-scale cavity relief.
   // Keep the four display-space palettes independent of the baked data.
   vec3 ridge(vec3 N){
@@ -90,43 +160,8 @@ const fragment=`
     float seam=gauss((cover-.35)/.135);
     float rockRelief=strataLight*.68-.12*seam;
     float snowRelief=detail.b*(.48+.38*nearSlope)+.055*lip;
-    if(rina){
-      float beam=gauss((side-.59)/.35)*gauss((height-.173)/.092);
-      float mist=gauss(side/.42)*gauss((height-.03)/.146);
-      float wet=sat(.49+.38*facet+.28*cavity+.23*rockRelief);
-      float shine=snow*(.72+.24*wet+.16*snowRelief);
-      vec3 rock=mix(vec3(.029,.05,.071),vec3(.129,.198,.248),wet);
-      vec3 ice=mix(vec3(.086,.148,.176),vec3(.223,.30,.335),.54+.34*wet+.54*snowRelief);
-      vec3 color=mix(rock,ice,shine);
-      color*=1.-.25*exposure;
-      float bankFog=gauss((height-.156)/.065)*gauss((side-.72)/.25);
-      color+=vec3(.25,.275,.293)*bankFog*(.38+.63*wet);
-      color+=vec3(.39,.379,.337)*beam*(.25+.75*shine)*(.44+.78*wet);
-      color+=vec3(.073,.135,.196)*gauss(side/.56)*(.6+.4*wet);
-      color=mix(color,vec3(.634,.731,.81),mist*(.46+.33*nearSlope));
-      color+=vec3(.021,.040,.051)*nearSlope*shine;
-      color+=vec3(.041,.062,.07)*exposure*(1.-smoothstep(-.4,.15,side));
-      // Cool reflected light from the night disk reaches the valley first.
-      vec3 moonlit=color*vec3(.72,.745,.91)+vec3(.026,.049,.145)*(.36+.64*valley)*(.54+.46*wet);
-      moonlit-=vec3(.061,.05,.034)*mist;
-      if(lightMix.w==1.)return moonlit;
-      vec3 rockSky=dayColors(vec3(.092,.115,.176),vec3(.068,.137,.166),vec3(.137,.124,.167));
-      vec3 iceSky=dayColors(vec3(.325,.406,.536),vec3(.398,.555,.621),vec3(.501,.416,.412));
-      vec3 key=dayColors(vec3(.54,.631,.87),vec3(.983,.952,.78),vec3(1.,.616,.342));
-      float slope=sat(.24+.54*sun+.29*wet+.51*facet+.29*cavity);
-      float rim=gauss((side-.61)/.36)*(.26+.74*exposure);
-      float litFace=(.09+.18*east+.23*rim)*(.26+.74*slope)+.38*beam;
-      float shadow=.48+.6*wet+.24*slope+.5*mix(rockRelief,snowRelief,snow);
-      vec3 lit=mix(rockSky,iceSky,sat(shine))*shadow;
-      lit+=key*litFace*(.13+.73*shine)*(.61+.42*wet);
-      lit+=key*(.06+.13*crest)*exposure*slope;
-      lit+=iceSky*valley*.16;
-      vec3 fog=dayColors(vec3(.72,.78,.91),vec3(.86,.917,.88),vec3(.976,.756,.557));
-      lit=mix(lit,fog,(.39+.32*nearSlope)*mist+.21*bankFog);
-      lit=mix(lit,color*(1.-lightMix.w),.29);
-      float peak=max(lit.r,max(lit.g,lit.b)),over=max(0.,peak-.76);
-      return moonlit*lightMix.w+lit*(1.-over*over/((.26+over)*max(.01,peak)));
-    }
+    if(rina)
+      return rinaGround(snow,facet,cavity,rockRelief,snowRelief,sun,nearSlope,crest,0.);
     if(xuan){
       // Steep gullies carry snow into the lateral drifts at the lake.
       vec2 offset=p-vec2(777.,601.);
@@ -166,14 +201,12 @@ const fragment=`
       float flare=gauss(offset.x/326.)*gauss((offset.y+12.)/44.);
       float glint=gauss((offset.y+span*.19+23.)/63.)*(.42+.64*channel);
       float pulse=.98+.053*sin(2.094395*uTime-span*.013+curl);
-      vec3 rock=dayColors(vec3(.055,.083,.097),vec3(.091,.192,.28),vec3(.138,.108,.164))+lightMix.w*vec3(.037,.052,.092);
-      vec3 snowTint=dayColors(vec3(.58,.703,.825),vec3(.645,.839,.97),vec3(.92,.655,.568))+lightMix.w*vec3(.22,.33,.53);
-      vec3 source=dayColors(vec3(.782,.944,1.),vec3(.74,.935,1.),vec3(1.,.697,.452))+lightMix.w*vec3(.34,.55,.96);
+      vec3 source=xuanSource();
       float back=dot(lightMix,vec4(1.,.57,.58,.36));
       float daylight=lightMix.y+.8*lightMix.z;
       float facets=.73+.32*facing+.71*ridgeLight+.47*rockRelief;
       float diffuse=(.08+.28*daylight+.08*channel+.17*spill)*(.52+.56*incline);
-      vec3 col=rock*facets+snowTint*diffuse*ice;
+      vec3 col=xuanRock()*facets+xuanSnow()*diffuse*ice+xuanSun(N,ice);
       col+=source*(.12*channel+.08*east+.08*daylight)*facing;
       // A broad source lights slopes facing the city. The snow catches
       // the most light where it collects on exposed facets.
@@ -209,19 +242,17 @@ const fragment=`
     // snow uses a separate shoulder to leave headroom for windward lips.
     float rockLevel=.133+.37*east+.39*shade+.18*facet+.26*cavity;
     rockLevel+=rockRelief*(.75+.32*nearSlope);
-    vec3 rock=mix(basalt*.62,shadeIce,sat(.116+.88*rockLevel));
-    rock+=snowLight*(.14*east+.15)*ledge*exposure;
-    rock+=snowLight*(.18+.15*east)*max(0.,rockRelief);
+    float glint=(.14*east+.15)*ledge*exposure+(.18+.15*east)*max(0.,rockRelief);
+    vec3 rock=lahaiRock(rockLevel,glint);
     float drift=.13+.58*east+.35*shade+.06*facet;
     drift+=.18*valley-.20*exposure*(1.-east);
-    vec3 ice=mix(shadeIce,snowLight,sat(drift));
-    ice*=.842+.118*east+.15*shade+.15*cavity+.052*facet;
+    float diffuse=.842+.118*east+.15*shade+.15*cavity+.052*facet;
+    vec3 bounce=vec3(0.);
     if(tier>2.5){
-      ice+=snowLight*(.068*cavity+.17*(sun-.5));
-      ice-=shadeIce*.16*(1.-smoothstep(.0,.05,height));
+      bounce=snowLight*(.068*cavity+.17*(sun-.5));
+      bounce-=shadeIce*.16*(1.-smoothstep(.0,.05,height));
     }
-    ice-=max(ice-.90,vec3(0.))*.61;
-    ice+=snowLight*(.28+.11*lightMix.y)*snowRelief;
+    vec3 ice=lahaiSnow(drift,diffuse,snowRelief,bounce);
     vec3 col=mix(rock,ice,snow);
     // Each face meets a distinct bank of mist. Keep foreground shelves crisp.
     float foot=1.-smoothstep(.0,.13,height);
@@ -309,49 +340,53 @@ const fragment=`
     float powderLight=.17*crustField.b+.13*cut+.084*crystals+.071*comb;
     reliefLight=mix(reliefLight,mix(powderLight,.12*chips+.084*detail.g,rock),shelf);
     if(rina){
-      float light=.27+.68*face+.12*east+.5*packing;
-      vec3 ice=mix(vec3(.35,.419,.443),vec3(.82,.834,.803),sat(light));
-      vec3 color=mix(ice,vec3(.128,.193,.227),rock*.88)+reliefLight*.59;
-      color*=sky;
-      float far=smoothstep(9.,19.,-world.z);
-      color=mix(color,vec3(.23,.312,.369),far*.94);
-      vec3 snowLightTint=dayColors(vec3(.79,.866,.96),vec3(1.06,1.07,1.02),vec3(1.07,.929,.828));
-      color*=snowLightTint+lightMix.w*vec3(.717,.791,.996);
-      color+=dayColors(vec3(.023,.037,.081),vec3(.056,.097,.106),vec3(.084,.047,.046))*(1.-far*.55);
-      vec3 edge=vec3(.201,.275,.312)*lightMix.w+dayColors(vec3(.232,.28,.37),vec3(.267,.392,.408),vec3(.373,.29,.269));
-      return mix(edge,color,.14+.86*dry);
+      float facet=.42*(face-.5)+.32*packing+.26*cut;
+      float cavity=.30*(sky-.85)+.18*comb;
+      float ice=sat(1.-rock+.18*packing);
+      float sun=sat(dot(snowNormal,normalize(vec3(-.72,.63,.24))));
+      // Open, level snow catches the key. At the waterline the wet grains
+      // lose diffuse light while retaining the same mineral colour.
+      float direct=sat(dot(snowNormal,key))*sky*access;
+      float shoreLight=(.21+.79*direct)*(1.-smoothstep(9.,19.,-p.y));
+      vec3 col=rinaGround(ice,facet,cavity,.57*detail.r+.83*detail.g,
+                         reliefLight*1.65,sun,1.,0.,shoreLight);
+      return col*mix(.72,1.,dry)*mix(.79,1.,sky);
     }
     if(xuan){
       float exposureToCity=gauss((snowUV.x-758.)/483.)*gauss((snowUV.y-634.)/87.);
       float ripples=n(vec2(snowUV.x*.0045,(snowUV.y-.065*snowUV.x+14.*wind)*.057));
       float drift=smoothstep(.25,.73,ripples+.35*(wind-.5)+.34*crust);
       vec3 toCity=normalize(cityEmitter-world);
-      float light=sat(.47+.76*dot(snowNormal,toCity));
-      float diffuse=(.12+.30*light-.14*rock+.24*packing+.31*drift+.32*reliefLight)*sky;
-      vec3 tint=dayColors(vec3(.64,.768,.84),vec3(.764,.92,1.),vec3(.88,.636,.527))+lightMix.w*vec3(.185,.264,.418);
-      float glow=1.27*exposureToCity*(.97+.058*sin(uTime*2.094395+wind));
-      glow*=1.-.31*lightMix.y;
-      vec3 snow=tint*(diffuse+glow*sky+.18*lightMix.y)*(.67+.33*dry);
-      float over=max(0.,max(snow.r,max(snow.g,snow.b))-.79);
-      return snow*(1.-over*over/((.30+over)*(.79+over)));
+      float incidence=smoothstep(-.16,.59,dot(snowNormal,toCity));
+      float daylight=lightMix.y+.8*lightMix.z;
+      float ice=sat(.88-.74*rock+.21*packing+.19*crust);
+      float facets=.68+.26*face+.26*detail.r+.15*chips;
+      float diffuse=.10+.22*daylight+.22*drift+.32*packing+.56*reliefLight;
+      vec3 col=xuanRock()*facets+xuanSnow()*diffuse*ice;
+      float bounce=exposureToCity*(.94-.31*lightMix.y);
+      float pulse=.98+.053*sin(2.094395*uTime+wind);
+      col+=xuanSource()*(bounce+.18*incidence)*(.29+.71*ice)*pulse;
+      col=(col*sky+xuanSun(snowNormal,ice)*access)*(.66+.34*dry);
+      float peak=max(col.r,max(col.g,col.b)),over=max(0.,peak-.85);
+      return col*(1.-over*over/((.31+over)*max(.01,peak)));
     }
-    float brightness=.31+.75*face+.13*east+.32*packing;
-    float shoulder=smoothstep(11.7,14.,-p.y)*smoothstep(.33,.69,world.y);
-    float driftFace=smoothstep(.14,.64,surface.x+.21*chips)*(1.-smoothstep(.14,.24,world.y));
-    brightness=mix(brightness,.72+.19*face+.14*packing-.33*shoulder-.32*driftFace,shelf);
-    vec3 ice=mix(shadeIce*.79,snowLight,sat(brightness));
-    vec3 stone=mix(basalt,shadeIce,sat(.26+.56*face+packing));
-    stone=mix(stone,mix(basalt,shadeIce,.53+.24*face+.22*packing),shelf);
-    stone+=vec3(-.018,.055,.067)*shelf*lightMix.y;
-    ice*=mix(vec3(1.),vec3(.924,.993,1.018),shelf*lightMix.y);
-    vec3 col=mix(ice,stone,rock*(.78+.21*shelf))*mix(sky,.64+.36*sky,shelf);
-    col*=.99+(.055*powder.b+.088*(wind-.5))*(1.-.63*shelf);
-    col=mix(col,shadeIce*.93,.58*smoothstep(10.+2.*shelf,18.,-world.z));
-    col+=snowLight*reliefLight*(1.-.61*smoothstep(10.,29.,-world.z));
-    vec3 wet=mix(shadeIce,snowLight,.34)+shadeIce*crust*.2;
-    wet=mix(wet,mix(basalt,shadeIce,.61+.38*comb),shelf);
-    col=mix(wet,col,dry);
-    return mix(col,basalt,.21*lightMix.w+.105*lightMix.x);
+    // The west cut and the low east terrace share the slope palette. Light
+    // reaches the exposed snow from the sky and is screened under the lip.
+    float direct=sat(dot(snowNormal,key))*access;
+    float openSky=mix(sky,.64+.36*sky,shelf);
+    float shade=.48*direct+.46*(face-.5)+.32*packing;
+    float rockLevel=.21+.37*east+.39*shade+.32*detail.x+.23*detail.y;
+    vec3 stone=lahaiRock(rockLevel,.09*max(0.,reliefLight));
+    float snowExposure=.22+.34*face+.32*direct+.15*east+.32*packing;
+    float diffuse=.86+.14*openSky+.11*shade;
+    vec3 ice=lahaiSnow(snowExposure,diffuse,reliefLight*1.62,vec3(0.));
+    vec3 col=mix(ice,stone,rock)*openSky;
+    float distanceToEye=length(p-vec2(0.,-5.));
+    float haze=smoothstep(6.,21.,distanceToEye);
+    vec3 air=mix(shadeIce,glow,.19+.60*gauss(p.x/distanceToEye/.34));
+    col=mix(col,air,haze*(.35-.21*east));
+    vec3 wet=mix(stone,ice,.37+.16*comb)*openSky;
+    return mix(wet,col,dry);
   }
   void main(){
     float coverage=1.;

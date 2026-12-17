@@ -89,7 +89,9 @@ export function firmament(scene) {
     vec3 band=rings(composition(normalize(ray)))*(1.07+.18*lightMix.z);
     base+=band*(1.-base*.73)*ringLight*vec3(1.55,1.,.92);
     p.x=orbit.x;
-    base+=meteor(p,18.,.55,vec2(.59,.5),.22)+meteor(p,27.,14.,vec2(-.24,.43),.205);
+    #ifndef BAKE_SKY
+      base+=meteor(p,18.,.55,vec2(.59,.5),.22)+meteor(p,27.,14.,vec2(-.24,.43),.205);
+    #endif
     float haze=exp(-pow(y*7.7,1.45))*(.84+.25*clouds);
     base=mix(base,horizon(p.x),sat(haze));
     base+=glow*.105*gauss((p.y-.106)/.09)*gauss((p.x-.02)/.21);
@@ -101,5 +103,6 @@ export function firmament(scene) {
     gl_FragColor=vec4(base,1.);
   }`,{depthWrite:false,depthTest:true});
   const sky=new T.Mesh(new T.PlaneGeometry(2,2),mat);
+  sky.name='Firmament';
   sky.frustumCulled=false;sky.renderOrder=10;scene.add(sky);
 }

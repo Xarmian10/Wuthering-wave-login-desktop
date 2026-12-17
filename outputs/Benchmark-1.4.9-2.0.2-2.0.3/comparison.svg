@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880"><rect width="1200" height="880" fill="#f4f6f8"/><g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="36" y="51" font-size="29" font-weight="700" fill="#182636">鸣潮动态壁纸  /  三个版本的资源占用</text>
+<text x="36" y="87" font-size="16" font-weight="400" fill="#40576a">Intel Arc 核显   ·   1920 × 1080   ·   固定夜晚   ·   目标 30 FPS   ·   两轮平均</text>
+<rect x="809" y="39" width="16" height="16" fill="#8896a8" rx="4"/>
+<text x="832" y="53" font-size="17" font-weight="600" fill="#182636">1.4.9</text>
+<rect x="926" y="39" width="16" height="16" fill="#3672b1" rx="4"/>
+<text x="949" y="53" font-size="17" font-weight="600" fill="#182636">2.0.2</text>
+<rect x="1043" y="39" width="16" height="16" fill="#008677" rx="4"/>
+<text x="1066" y="53" font-size="17" font-weight="600" fill="#182636">2.0.3</text>
+<rect x="32" y="116" width="560" height="336" fill="#ffffff" rx="12"/>
+<text x="53" y="152" font-size="20" font-weight="700" fill="#182636">GPU 3D 忙碌率</text>
+<rect x="144" y="171" width="289.6022936406359" height="15" fill="#8896a8" rx="2"/>
+<text x="442.6022936406359" y="184" font-size="15" font-weight="400" fill="#182636">34.77%</text>
+<text x="53" y="208" font-size="16" font-weight="500" fill="#182636">黎娜西塔</text>
+<rect x="144" y="195" width="48.05115062182965" height="15" fill="#3672b1" rx="2"/>
+<text x="201.05115062182966" y="208" font-size="15" font-weight="400" fill="#182636">5.77%</text>
+<rect x="144" y="219" width="115.87328991691956" height="15" fill="#008677" rx="2"/>
+<text x="268.8732899169196" y="232" font-size="15" font-weight="600" fill="#182636">13.91%</text>
+<rect x="144" y="263" width="326.0" height="15" fill="#8896a8" rx="2"/>
+<text x="479.0" y="276" font-size="15" font-weight="400" fill="#182636">39.14%</text>
+<text x="53" y="300" font-size="16" font-weight="500" fill="#182636">拉海洛</text>
+<rect x="144" y="287" width="58.050721609902375" height="15" fill="#3672b1" rx="2"/>
+<text x="211.05072160990238" y="300" font-size="15" font-weight="400" fill="#182636">6.97%</text>
+<rect x="144" y="311" width="61.59913642066323" height="15" fill="#008677" rx="2"/>
+<text x="214.59913642066323" y="324" font-size="15" font-weight="600" fill="#182636">7.40%</text>
+<rect x="144" y="355" width="244.49390279630373" height="15" fill="#8896a8" rx="2"/>
+<text x="397.4939027963037" y="368" font-size="15" font-weight="400" fill="#182636">29.36%</text>
+<text x="53" y="392" font-size="16" font-weight="500" fill="#182636">玄方</text>
+<rect x="144" y="379" width="59.34957210612105" height="15" fill="#3672b1" rx="2"/>
+<text x="212.34957210612106" y="392" font-size="15" font-weight="400" fill="#182636">7.13%</text>
+<rect x="144" y="403" width="56.80193830533404" height="15" fill="#008677" rx="2"/>
+<text x="209.80193830533403" y="416" font-size="15" font-weight="600" fill="#182636">6.82%</text>
+<rect x="606" y="116" width="560" height="336" fill="#ffffff" rx="12"/>
+<text x="627" y="152" font-size="20" font-weight="700" fill="#182636">CPU 全机占比</text>
+<rect x="718" y="171" width="297.74715288216044" height="15" fill="#8896a8" rx="2"/>
+<text x="1024.7471528821604" y="184" font-size="15" font-weight="400" fill="#182636">0.527%</text>
+<text x="627" y="208" font-size="16" font-weight="500" fill="#182636">黎娜西塔</text>
+<rect x="718" y="195" width="61.348728446231206" height="15" fill="#3672b1" rx="2"/>
+<text x="788.3487284462312" y="208" font-size="15" font-weight="400" fill="#182636">0.109%</text>
+<rect x="718" y="219" width="47.36658813180207" height="15" fill="#008677" rx="2"/>
+<text x="774.366588131802" y="232" font-size="15" font-weight="600" fill="#182636">0.084%</text>
+<rect x="718" y="263" width="326.0" height="15" fill="#8896a8" rx="2"/>
+<text x="1053.0" y="276" font-size="15" font-weight="400" fill="#182636">0.577%</text>
+<text x="627" y="300" font-size="16" font-weight="500" fill="#182636">拉海洛</text>
+<rect x="718" y="287" width="25.3556238106397" height="15" fill="#3672b1" rx="2"/>
+<text x="752.3556238106397" y="300" font-size="15" font-weight="400" fill="#182636">0.045%</text>
+<rect x="718" y="311" width="20.818329943137925" height="15" fill="#008677" rx="2"/>
+<text x="747.8183299431379" y="324" font-size="15" font-weight="600" fill="#182636">0.037%</text>
+<rect x="718" y="355" width="308.14851850874305" height="15" fill="#8896a8" rx="2"/>
+<text x="1035.148518508743" y="368" font-size="15" font-weight="400" fill="#182636">0.545%</text>
+<text x="627" y="392" font-size="16" font-weight="500" fill="#182636">玄方</text>
+<rect x="718" y="379" width="9.248661138282436" height="15" fill="#3672b1" rx="2"/>
+<text x="736.2486611382824" y="392" font-size="15" font-weight="400" fill="#182636">0.016%</text>
+<rect x="718" y="403" width="39.571622742677654" height="15" fill="#008677" rx="2"/>
+<text x="766.5716227426776" y="416" font-size="15" font-weight="600" fill="#182636">0.070%</text>
+<rect x="32" y="467" width="560" height="336" fill="#ffffff" rx="12"/>
+<text x="53" y="503" font-size="20" font-weight="700" fill="#182636">内存私有提交量  /  MiB</text>
+<rect x="144" y="522" width="316.2901869676297" height="15" fill="#8896a8" rx="2"/>
+<text x="469.2901869676297" y="535" font-size="15" font-weight="400" fill="#182636">815.1</text>
+<text x="53" y="559" font-size="16" font-weight="500" fill="#182636">黎娜西塔</text>
+<rect x="144" y="546" width="29.82148468001412" height="15" fill="#3672b1" rx="2"/>
+<text x="182.82148468001412" y="559" font-size="15" font-weight="400" fill="#182636">76.8</text>
+<rect x="144" y="570" width="44.40109020288269" height="15" fill="#008677" rx="2"/>
+<text x="197.4010902028827" y="583" font-size="15" font-weight="600" fill="#182636">114.4</text>
+<rect x="144" y="614" width="326.0" height="15" fill="#8896a8" rx="2"/>
+<text x="479.0" y="627" font-size="15" font-weight="400" fill="#182636">840.1</text>
+<text x="53" y="651" font-size="16" font-weight="500" fill="#182636">拉海洛</text>
+<rect x="144" y="638" width="46.07727180133954" height="15" fill="#3672b1" rx="2"/>
+<text x="199.07727180133955" y="651" font-size="15" font-weight="400" fill="#182636">118.7</text>
+<rect x="144" y="662" width="46.44422074926216" height="15" fill="#008677" rx="2"/>
+<text x="199.44422074926217" y="675" font-size="15" font-weight="600" fill="#182636">119.7</text>
+<rect x="144" y="706" width="325.0415322905728" height="15" fill="#8896a8" rx="2"/>
+<text x="478.0415322905728" y="719" font-size="15" font-weight="400" fill="#182636">837.6</text>
+<text x="53" y="743" font-size="16" font-weight="500" fill="#182636">玄方</text>
+<rect x="144" y="730" width="46.37067937393886" height="15" fill="#3672b1" rx="2"/>
+<text x="199.37067937393886" y="743" font-size="15" font-weight="400" fill="#182636">119.5</text>
+<rect x="144" y="754" width="46.12132083366413" height="15" fill="#008677" rx="2"/>
+<text x="199.12132083366413" y="767" font-size="15" font-weight="600" fill="#182636">118.9</text>
+<rect x="606" y="467" width="560" height="336" fill="#ffffff" rx="12"/>
+<text x="627" y="503" font-size="20" font-weight="700" fill="#182636">共享显存  /  MiB</text>
+<rect x="718" y="522" width="302.40832962938276" height="15" fill="#8896a8" rx="2"/>
+<text x="1029.4083296293827" y="535" font-size="15" font-weight="400" fill="#182636">586.4</text>
+<text x="627" y="559" font-size="16" font-weight="500" fill="#182636">黎娜西塔</text>
+<rect x="718" y="546" width="30.950444451997022" height="15" fill="#3672b1" rx="2"/>
+<text x="757.950444451997" y="559" font-size="15" font-weight="400" fill="#182636">60.0</text>
+<rect x="718" y="570" width="49.83416394516417" height="15" fill="#008677" rx="2"/>
+<text x="776.8341639451642" y="583" font-size="15" font-weight="600" fill="#182636">96.6</text>
+<rect x="718" y="614" width="304.29399642213826" height="15" fill="#8896a8" rx="2"/>
+<text x="1031.2939964221382" y="627" font-size="15" font-weight="400" fill="#182636">590.1</text>
+<text x="627" y="651" font-size="16" font-weight="500" fill="#182636">拉海洛</text>
+<rect x="718" y="638" width="52.17095876189917" height="15" fill="#3672b1" rx="2"/>
+<text x="779.1709587618992" y="651" font-size="15" font-weight="400" fill="#182636">101.2</text>
+<rect x="718" y="662" width="52.19513250138264" height="15" fill="#008677" rx="2"/>
+<text x="779.1951325013827" y="675" font-size="15" font-weight="600" fill="#182636">101.2</text>
+<rect x="718" y="706" width="326.0" height="15" fill="#8896a8" rx="2"/>
+<text x="1053.0" y="719" font-size="15" font-weight="400" fill="#182636">632.1</text>
+<text x="627" y="743" font-size="16" font-weight="500" fill="#182636">玄方</text>
+<rect x="718" y="730" width="52.187074588221485" height="15" fill="#3672b1" rx="2"/>
+<text x="779.1870745882214" y="743" font-size="15" font-weight="400" fill="#182636">101.2</text>
+<rect x="718" y="754" width="52.19513250138264" height="15" fill="#008677" rx="2"/>
+<text x="779.1951325013827" y="767" font-size="15" font-weight="600" fill="#182636">101.2</text>
+<text x="34" y="851" font-size="16" font-weight="400" fill="#40576a">每张图单独从零起算。核显使用共享系统内存，各项分开阅读。不同版本的渲染实现与局部画质有差异。</text>
+</g></svg>
